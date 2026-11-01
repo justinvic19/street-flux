@@ -8,6 +8,7 @@ This repository currently contains the development harness. Application code, ru
 
 - [Project brief](docs/product.md): working scope and open questions.
 - [Development instructions](AGENTS.md): how Codex should work here.
+- [Development workflow](docs/workflow.md): stages, current position and the review loop.
 - [Domain glossary](GLOSSARY.md): shared terminology.
 - [Architecture](docs/architecture.md) and [data contract](docs/data-contract.md).
 - [First feature plan](docs/plans/0001-first-development.md): proposed first vertical slice.
