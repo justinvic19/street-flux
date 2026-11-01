@@ -4,7 +4,7 @@ Recorded: 2026-11-01. Status: earlier discussion handoff recovered; external cla
 
 ## Recovered handoff (2026-11-01)
 
-The user supplied [StreetFlux research handoff](StreetFlux-research-handoff-2026-11-01.md), capturing the earlier discussion, source links, and attribution. Preserve it as the discussion record. The missing-material statements below describe the initial reconciliation, before this handoff arrived; they are no longer the next-action blocker. The original transcript and referenced PDFs have not been inspected here.
+The user supplied [StreetFlux research handoff](StreetFlux-existing-apps-research-2026-11-01.md), capturing the earlier discussion, source links, and attribution. Preserve it as the discussion record. The missing-material statements below describe the initial reconciliation, before this handoff arrived; they are no longer the next-action blocker. The original transcript and referenced PDFs have not been inspected here.
 
 - Recovered user preferences: start research with Reading Town Centre Vision 2040; give visual exploration and civic participation equal weight; balance resident usefulness and technical learning; explore spatial areas rather than only markers.
 - Recovered example: Friar Street enhancements means a possible street/corridor intervention. The building applications in the separate baseline check below do not identify that example. Broad Street Mall and Friar Street were assistant-suggested contrasting cases, not approved prototype requirements.

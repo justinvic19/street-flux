@@ -12,11 +12,12 @@ Make routine, reversible process choices without seeking permission to skip a st
 
 ## Current position
 
-As of 2026-11-01: **product discovery and feature scoping checkpoint reached; feasibility and concrete scope are next.**
+As of 2026-11-01: **focused feasibility check recorded; concrete three-case scope ready for review.**
 
 - Project foundations and initial research are recorded.
 - The first resident experience has an agreed outcome and main scope decisions; resident demand has not been validated.
-- Next: check candidate places and sources, geometry/reuse feasibility and map presentation guidance, then propose concrete coverage and acceptance examples.
+- A [focused feasibility note](research/2026-11-01-source-visualisation-feasibility.md) supports a three-case recommendation, with current-source, geometry/reuse and visual-verification gaps explicit.
+- Next: review the proposed coverage and acceptance examples in the active plan, then resolve remaining evidence/design checks and separately compare architecture/technology.
 - No application stack has been selected and implementation has not started.
 - Active tracker: [First resident experience plan](plans/0001-first-development.md).
 

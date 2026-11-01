@@ -1,8 +1,8 @@
 # First resident experience: discover and understand possible change
 
-Status: resident outcome agreed; feature scope in discovery. Implementation has not started.
+Status: resident outcome agreed; focused feasibility check completed with explicit gaps; concrete scope recommended for review. Implementation has not started.
 
-Planning status (2026-11-01): the combined resident outcome, early-initiative evidence threshold and curated multi-change coverage are agreed. Exact area, cases and presentation remain open. The earlier one-development scope is superseded.
+Planning status (2026-11-01): the combined resident outcome, early-initiative evidence threshold and curated multi-change coverage are agreed. The three-case recommendation below is not yet a user decision. The earlier one-development scope is superseded. No stack selected.
 
 ## Outcome and scope
 
@@ -28,13 +28,38 @@ Spatial scope: Q12 accepted, following the user's preference for the lower-to-me
 
 History scope agreed: include earlier versions and alternatives where needed to explain a selected change, preserving evidence and supersession relationships without requiring a comprehensive historical map. Distinguish superseded designs from current documented options.
 
-Working examples for refinement against the agreed multi-change scope; the detail-panel presentation remains a candidate.
+Proposed observable examples for the concrete scope below; not yet implemented or tested:
 
-- Selecting the development opens a readable detail panel with the proposal description, supported status, relevant date, and source link.
-- An approved but unbuilt proposal is not presented as completed.
-- An approximate location is visibly labelled; absent geometry is not silently fabricated.
-- The source evidence remains reachable from the detail panel.
-- The core selection and detail interaction works by keyboard and in a narrow viewport.
+- From either the map or equivalent list, select each of the three changes and reach its dated evidence, geographic uncertainty and participation context by keyboard and in a narrow viewport.
+- Friar Street remains discoverable with Timing unknown enabled; the Vision's 2040 title and consultation deadline do not become a construction date or a fixed pedestrianisation design.
+- Broad Street Mall's dated conditional committee resolution is not displayed as verified current permission or construction. Its earlier lapsed permission remains in history; the whole mall is not shaded as scheduled for demolition.
+- The theatre's reported construction and spring 2027 opening target are separate claims. Opening is not guaranteed and does not establish a precise construction-completion date.
+- Changing a horizon explains the matched milestone. Undated records and past targets with unverified outcomes are visibly separate from positive time matches. Permission and delivery filters remain independent, including Unknown.
+- Approximate areas remain labelled approximate even for work underway. Overlap cannot make two early records appear to have stronger delivery evidence. Missing geometry remains missing.
+- The Vision invitation explains who seeks which input and its advertised deadline; it is not represented as an open application-comment window for all three cases. An inaccessible/unverified route is not labelled closed.
+- A resident can explain an uncertainty, distinguish the shapes from verified site/demolition boundaries, and identify a relevant question or view and the appropriate official route where checked.
+
+## Concrete first-slice recommendation (awaiting review)
+
+Recommend **three curated changes across western/central Reading town centre, from The Hexagon/Broad Street Mall to Friar Street**. The initial viewport frames those places; it is not an official neighbourhood boundary, impact area or assertion of complete coverage. Inclusion is an explicit three-record list, not every proposal inside a drawn box.
+
+| Record | Why include it | First representation |
+| --- | --- | --- |
+| Friar Street enhancements | Named early initiative and participation context | Indicative street corridor; unresolved scheme limits and physical timing |
+| Broad Street Mall, PL/24/0173 | Developed proposal, conditional decision and earlier permission history | Approximate southern-mall location area; current permission and delivery explicitly unverified |
+| Hexagon Studio Theatre | Dated evidence of construction and an opening target | Approximate extension location; optional indicative Queen's Walk connection after geographic checking |
+
+The [feasibility note](../research/2026-11-01-source-visualisation-feasibility.md) records primary sources, dates/locators, reuse findings, conflicts, alternative candidates and access failures. The Delivery Plan categories differ across these cases; keep them with their document-specific definitions rather than treating them as a universal permission ladder. No detailed design, source-map tracing or faithful 3D is necessary for the recommended outputs.
+
+Recommend one working vertical slice: manually curated evidence records → selectable 2D map and equivalent list → readable explanation/history → contextual official participation route. Include a small horizon control and independent permission/delivery filters. Default to all selected changes; propose next-year/next-five-years/all-known-future presets, with Timing unknown initially enabled. Past unresolved targets remain visible in a separately labelled group. Opening-to-use is proposed as a relevant milestone, explicitly distinct from construction completion; retain seasonal precision.
+
+Retain stronger fill for supported delivery, with readable outlines and labels. Permission does not increase fill strength by itself. Approximation uses separate wording/edge treatment. Defer exact palette, hatch choice and red demolition semantics until a visual check. Do not let overlapping transparency imply greater progress.
+
+Proposed exclusions for this slice: accounts, internal comments, broad scraping/API ingestion, automatic document extraction, route/shadow simulation, street-level/3D reconstruction, and a comprehensive historic map. Contextual history and meaningful areas remain included. No implementation or provider choice is implied.
+
+Publication prerequisites: check reference geography and each generated extent; retain source-specific rights/attribution; inspect the official participation destination; recheck time-sensitive claims. Broad Street Mall may remain in the scope with an honestly dated last-known position if its current notice cannot be obtained; it must not acquire a guessed status. Do not convert the advertised consultation closing date into an unagreed launch deadline.
+
+Proposed resident validation: 3–5 regular town-centre users attempt the acceptance examples. Record misconceptions and whether they can form an evidence-backed question/view. Repeated confusion about delivery, geography or participation triggers revision; this is formative feedback, not proof of demand.
 
 ## Proposed test interfaces
 
@@ -42,14 +67,16 @@ These interfaces are candidates, not previously approved implementation decision
 
 - Record validation/normalization: catches lost provenance, invalid status interpretation, and geometry metadata omissions; does not prove that a source is true.
 - Resident-facing map/detail interaction: catches selection and evidence-display regressions; does not establish coordinate accuracy by itself.
+- Timing/status selection: fixed as-of date, supported precision, unknown/stale groups, and independent permission/delivery facts; expected matches come from the stated rules and manually checked records.
+- Participation presentation: invitation versus application comments, advertised deadline versus physical milestone, and closed versus unverified routes.
 
 Resolve the actual interface shape alongside stack selection. Expected records should be independently checked against the source.
 
 ## Next steps
 
-1. Assess candidate areas and sources against the agreed outcome and recovered schematic-visualisation direction; resolve remaining filter edge cases and establish source-specific reuse conditions.
-2. Choose the smallest suitable stack and map interaction; record the reasons here.
-3. Prepare the checked fixture and define the first public interface.
+1. Review the concrete three-case scope and acceptance examples above; source-check findings are recorded, with current-status, geometry and visual-verification gaps explicit.
+2. After scope agreement, resolve the checked content/geometry specification and inspect a visual treatment; separately compare architecture/stack choices. No stack selection in this task.
+3. Prepare the permitted checked fixture and define the first public interface. Preserve actual-source cases and clearly labelled synthetic edge cases separately; do not invent a verified approved-but-unbuilt case to fill a test category.
 4. Deliver one failing behaviour test, implementation, and green-test refactoring cycle at a time.
 5. Inspect the UI and run build, relevant automated tests, and dependency checks.
 6. Update this plan with results and unresolved issues, then stop for the user's inspection. The user commits manually; do not commit or push.
@@ -66,9 +93,17 @@ The UK expansion goal, Reading pilot scope, combined resident outcome, curated m
 
 ## Unresolved issues and next action
 
-The resident outcome is agreed; resident demand is not validated. Differentiation, geographic extent, first site/source, reuse conditions, application stack, and detailed interaction remain unresolved. Broad Street Mall redevelopment and Friar Street enhancements (a street/corridor case) are discussion candidates only.
+The resident outcome is agreed; resident demand is not validated. The consequential product choice now is whether to accept the recommended three-case coverage and experience. Current Broad Street Mall permission/delivery, official response-form operation, actual reference geometry, output-specific reuse and visual readability remain evidence work, not questions for the user to guess. Architecture, stack and provider remain unselected.
 
-Next action: assess candidate areas/sources and cartographic guidance against the agreed scope, and settle observable acceptance examples and remaining time-filter edge cases. The missing legal-branch context is resolved by the local handoff. Planning only: no application code, commits, or pushes.
+Next action: user review of the concrete scope; then a separately authorised planning/design task addressing the remaining checks and technology comparison. Preserve all previously settled decisions. Planning only: no application code, commits, or pushes.
+
+### Focused source and visualisation check (2026-11-01)
+
+- Read AGENTS.md, product brief, glossary, data contract, architecture, active plan, workflow and both available research handoffs. Repaired stale links to the renamed existing-apps handoff; no glossary meaning or architecture decision changed.
+- Added the [feasibility record](../research/2026-11-01-source-visualisation-feasibility.md). Checked the council's Delivery Plan text, conditional mall decision/history, theatre construction evidence, consultation announcement, mapping licences and accessibility guidance. Preserved source dates, conflicts and retrieval limitations.
+- Recommended the three-case scope above, approximate geography, manual curation, independent filters and concrete acceptance examples. All new choices remain recommendations.
+- Evidence limits: no current mall decision notice verified; consultation form and PDF graphics not visually inspected; no geospatial extract, generated geometry, colour treatment or resident test validated. Browser fallback was unavailable. No legal permission obtained or source document redistributed.
+- Verification: `git diff --check` passed; a separate PowerShell local Markdown link check passed across 19 files. `python scripts/check_harness.py` and fallback `py scripts/check_harness.py` could not run because neither launcher is available in this shell; the full harness is not claimed passed for this update. No application tests/build/browser checks apply because no application exists.
 
 ### Rights-research reconciliation (2026-11-01)
 
@@ -244,7 +279,7 @@ Verification for this round: `git diff --check` passed. The harness could not ru
 
 ### Research handoff reconciliation (2026-11-01)
 
-- Read the user-supplied [earlier discussion handoff](../research/StreetFlux-research-handoff-2026-11-01.md) and updated the [reconciliation note](../research/2026-11-01-first-experience.md). This resolves the missing-discussion blocker noted below; the original transcript and PDFs were not inspected.
+- Read the user-supplied [earlier discussion handoff](../research/StreetFlux-existing-apps-research-2026-11-01.md) and updated the [reconciliation note](../research/2026-11-01-first-experience.md). This resolves the missing-discussion blocker noted below; the original transcript and PDFs were not inspected.
 - Carried forward its recorded user preferences: Town Centre Vision 2040 as the initial research case, visual exploration and civic participation equally important, resident usefulness and technical learning equally important, and interest in area-based representation.
 - Identified Friar Street as street enhancements, not one of the building applications in the earlier baseline check. The two-case prototype remains a prior assistant recommendation; the first slice is still unselected.
 - External source claims were not re-audited. Current participation opportunities, source rights, geometry and scheme status require targeted verification once relevant to the chosen slice.
