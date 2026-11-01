@@ -29,7 +29,7 @@ Resolve the actual interface shape alongside stack selection. Expected records s
 
 ## Next steps
 
-1. Recover the earlier competitor analysis and geographic-extents proposal; reconcile their recommendations and hypotheses with explicit user decisions. Agree the resident problem and first-experience scope before choosing the site/source and establishing reuse conditions.
+1. Use the recovered research handoff and reconciliation to agree the resident problem and first-experience scope, including the participation outcome, before choosing the site/source and establishing reuse conditions.
 2. Choose the smallest suitable stack and map interaction; record the reasons here.
 3. Prepare the checked fixture and define the first public interface.
 4. Deliver one failing behaviour test, implementation, and green-test refactoring cycle at a time.
@@ -48,9 +48,17 @@ The UK expansion goal and Reading pilot scope are agreed. Detailed first-slice r
 
 ## Unresolved issues and next action
 
-The resident problem, differentiation, geographic extent, first site/source, reuse conditions, application stack, and detailed interaction remain unresolved. Broad Street Mall and Friar Street are discussion candidates only; do not infer a particular Friar Street scheme from the street name.
+The resident problem, differentiation, geographic extent, first site/source, reuse conditions, application stack, and detailed interaction remain unresolved. Broad Street Mall redevelopment and Friar Street enhancements (a street/corridor case) are discussion candidates only.
 
-Next action: obtain the missing earlier analysis and discuss the primary resident problem. Then settle scope and terminology, assess source feasibility, and agree observable acceptance examples. Planning only: no application code, commits, or pushes.
+Next action: brainstorm the first resident experience using the recovered handoff. Settle the primary resident problem, the role of civic participation, coverage and observable acceptance examples; then assess source feasibility. Planning only: no application code, commits, or pushes.
+
+### Research handoff reconciliation (2026-11-01)
+
+- Read the user-supplied [earlier discussion handoff](../research/StreetFlux-research-handoff-2026-11-01.md) and updated the [reconciliation note](../research/2026-11-01-first-experience.md). This resolves the missing-discussion blocker noted below; the original transcript and PDFs were not inspected.
+- Carried forward its recorded user preferences: Town Centre Vision 2040 as the initial research case, visual exploration and civic participation equally important, resident usefulness and technical learning equally important, and interest in area-based representation.
+- Identified Friar Street as street enhancements, not one of the building applications in the earlier baseline check. The two-case prototype remains a prior assistant recommendation; the first slice is still unselected.
+- External source claims were not re-audited. Current participation opportunities, source rights, geometry and scheme status require targeted verification once relevant to the chosen slice.
+- Verification: attempted `python scripts/check_harness.py` and fallback `py scripts/check_harness.py`; neither interpreter command is available in this shell, so the harness did not run. No application code or application checks.
 
 ### First-experience discussion (2026-11-01)
 

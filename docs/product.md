@@ -14,7 +14,9 @@ Keep location-specific and council-specific ingestion logic separate from the sh
 
 ## Proposed first slice
 
-The first useful resident experience remains undecided. The one-development map/detail slice below is a prior proposal, not an explicit user selection. Revisit the resident problem, geographic scope, and interactions before selecting a site or stack. Broad Street Mall and Friar Street are candidate contrasting examples for discussion, not selected sites; the intended Friar Street example and the earlier geographic-extents proposal still need to be recovered from the earlier discussion.
+The [recovered discussion handoff](research/StreetFlux-research-handoff-2026-11-01.md) records an explicit starting research case: Reading's changing neighbourhoods, beginning with Town Centre Vision 2040. It records equal weight for visual exploration and civic participation, and for resident usefulness and technical learning. These preferences guide discovery; they do not select a prototype or establish resident demand.
+
+The first useful resident experience remains undecided. The one-development map/detail slice below is a prior proposal, not an explicit user selection. Revisit the resident problem, geographic scope, and interactions before selecting a site or stack. Broad Street Mall redevelopment and Friar Street enhancements are candidate contrasting examples, suggested by the prior assistant, not selected implementation targets. Friar Street refers to a possible street/corridor transformation, not a building application. Exploring areas rather than only points is a recorded user preference; the geometry and extraction feasibility remain unresolved.
 
 One Reading development, one checked source record, a map selection, and a detail panel showing what is proposed, when the evidence applies, where it came from, and how certain its geometry is. Manual curation is acceptable initially.
 

@@ -1,6 +1,19 @@
 # First-experience research and reconciliation
 
-Recorded: 2026-11-01. Status: partial; earlier competitor analysis unavailable.
+Recorded: 2026-11-01. Status: earlier discussion handoff recovered; external claims not re-audited.
+
+## Recovered handoff (2026-11-01)
+
+The user supplied [StreetFlux research handoff](StreetFlux-research-handoff-2026-11-01.md), capturing the earlier discussion, source links, and attribution. Preserve it as the discussion record. The missing-material statements below describe the initial reconciliation, before this handoff arrived; they are no longer the next-action blocker. The original transcript and referenced PDFs have not been inspected here.
+
+- Recovered user preferences: start research with Reading Town Centre Vision 2040; give visual exploration and civic participation equal weight; balance resident usefulness and technical learning; explore spatial areas rather than only markers.
+- Recovered example: Friar Street enhancements means a possible street/corridor intervention. The building applications in the separate baseline check below do not identify that example. Broad Street Mall and Friar Street were assistant-suggested contrasting cases, not approved prototype requirements.
+- Recovered competitor research covers Into View, Plota, Landcycle, Participatr, PlanApps, VU.CITY and other precedents. The handoff reports existing mapping, polygon and participation capabilities; its opportunity ratings remain assistant hypotheses, not validated competitive gaps.
+- The earlier geographic proposal concerns meaningful site, footprint, corridor and impact geometry, not merely a map viewport or search area. Precise geometry, extraction feasibility and reuse conditions remain unresolved.
+- A two-case prototype and subsequent street-level, route and 3D stages are recommendations only. Neither they nor the existing one-development plan have been approved for implementation.
+- This reconciliation checks the supplied text against repository planning context. It does not freshly verify competitor features, consultation deadlines, scheme status or legal permissions. Recheck consequential claims against primary sources before relying on them.
+
+Next action: use these recovered preferences and hypotheses in feature brainstorming; agree the primary resident task, participation outcome, coverage and acceptance examples. Do not repeat the earlier research merely because it was previously missing.
 
 ## Supplied material and limitations
 
@@ -28,7 +41,7 @@ Options to compare: one proposal explained well; a bounded area containing sever
 
 Potential initial exclusions for discussion: accounts, comments/voting, automatic nationwide ingestion, and photorealistic speculative futures. History and multiple proposals should remain open if essential to the selected resident task.
 
-## Next action
+## Original next action (superseded by recovered handoff above)
 
 Recover the supplied analysis with its original date and source links. Attribute each conclusion to the user, prior assistant, or external source; verify consequential external claims. Settle the resident problem before selecting examples, interactions, or stack.
 
