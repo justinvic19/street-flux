@@ -1,0 +1,24 @@
+# StreetFlux
+
+Explore how places in Reading have changed, what has been proposed, and what might come next, with evidence and uncertainty visible alongside the map.
+
+This repository currently contains the development harness. Application code, runtime dependencies, and a deployment target have not been selected.
+
+## Start here
+
+- [Project brief](docs/product.md): working scope and open questions.
+- [Development instructions](AGENTS.md): how Codex should work here.
+- [Domain glossary](GLOSSARY.md): shared terminology.
+- [Architecture](docs/architecture.md) and [data contract](docs/data-contract.md).
+- [First feature plan](docs/plans/0001-first-development.md): proposed first vertical slice.
+- [Skill provenance and workflow](docs/harness.md): installed skills, local adaptations, and updates.
+
+The skills live in `.agents/skills/` and apply to this project. Start with a request such as:
+
+> Let's refine the first StreetFlux feature plan and choose the smallest stack that can deliver it. Use codebase-design and domain-modeling, then implement the agreed slice with tdd.
+
+For a defect, ask to use `diagnosing-bugs`. Once application code exists, explicitly request `improve-codebase-architecture` for an architecture survey.
+
+## Verification
+
+Run `python scripts/check_harness.py` to check local documentation links, skill entrypoints, and installed skill integrity. This checks the harness only. There are no application tests yet; add actual build, test, lint, and type-check commands when selecting the stack.
