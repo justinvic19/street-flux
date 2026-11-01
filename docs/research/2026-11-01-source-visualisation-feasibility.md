@@ -2,6 +2,8 @@
 
 Checked: 2026-11-01 (Europe/London). Focused desk research against the agreed [feature plan](../plans/0001-first-development.md). Recommendations below are not user decisions, implementation approval, a chosen stack, or legal clearance for an eventual visual asset.
 
+Subsequent checkpoint on 2026-11-01: the user accepted the three-case scope, subject to these evidence limitations. The [checked specification and design board](../design/2026-11-01-three-case-specification.md) record later source-access results, reference geography, candidate extents and visual inspection. This note preserves the earlier findings; its scope-review next action and unperformed checks describe that earlier checkpoint.
+
 ## Recommendation and feasibility verdict
 
 Recommend three manually curated changes in **western/central Reading town centre, from The Hexagon and Broad Street Mall to Friar Street**: Friar Street enhancements, Broad Street Mall redevelopment, and the Hexagon Studio Theatre. Together they exercise an early initiative, a developed proposal with history and uncertain current permission, and evidenced construction. This is a feasible content scope for a schematic 2D prototype; precise reusable proposal boundaries and a tested visual treatment have not been established.

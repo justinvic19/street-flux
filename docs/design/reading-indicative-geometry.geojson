@@ -1,0 +1,235 @@
+{
+    "features":  [
+                     {
+                         "properties":  {
+                                            "method":  "Join six named Friar Street ways; reverse eastern two; remove duplicate joins. Display width has no ground-area meaning.",
+                                            "source":  "reading-reference.geojson",
+                                            "limits":  "Editorial segment; neither official endpoints nor a closure plan.",
+                                            "geometry_role":  "approximate location",
+                                            "case":  "Friar Street enhancements",
+                                            "representation":  "indicative corridor",
+                                            "inferred":  true
+                                        },
+                         "id":  "reading-friar-street",
+                         "type":  "Feature",
+                         "geometry":  {
+                                          "coordinates":  [
+                                                              [
+                                                                  -0.9763401,
+                                                                  51.4565661
+                                                              ],
+                                                              [
+                                                                  -0.9762112,
+                                                                  51.4565995
+                                                              ],
+                                                              [
+                                                                  -0.9761051,
+                                                                  51.4566082
+                                                              ],
+                                                              [
+                                                                  -0.9758637,
+                                                                  51.4565885
+                                                              ],
+                                                              [
+                                                                  -0.9757183,
+                                                                  51.4565982
+                                                              ],
+                                                              [
+                                                                  -0.9756282,
+                                                                  51.4565868
+                                                              ],
+                                                              [
+                                                                  -0.9755817,
+                                                                  51.456589
+                                                              ],
+                                                              [
+                                                                  -0.9755192,
+                                                                  51.4565914
+                                                              ],
+                                                              [
+                                                                  -0.9748685,
+                                                                  51.4566362
+                                                              ],
+                                                              [
+                                                                  -0.9742041,
+                                                                  51.4566881
+                                                              ],
+                                                              [
+                                                                  -0.973501,
+                                                                  51.4567265
+                                                              ],
+                                                              [
+                                                                  -0.9732425,
+                                                                  51.4567367
+                                                              ],
+                                                              [
+                                                                  -0.9729666,
+                                                                  51.4567464
+                                                              ],
+                                                              [
+                                                                  -0.9726935,
+                                                                  51.4567532
+                                                              ],
+                                                              [
+                                                                  -0.9723438,
+                                                                  51.4567529
+                                                              ],
+                                                              [
+                                                                  -0.972263,
+                                                                  51.4567529
+                                                              ],
+                                                              [
+                                                                  -0.9721936,
+                                                                  51.4567524
+                                                              ],
+                                                              [
+                                                                  -0.9720933,
+                                                                  51.4567485
+                                                              ],
+                                                              [
+                                                                  -0.9719048,
+                                                                  51.4567459
+                                                              ],
+                                                              [
+                                                                  -0.9717564,
+                                                                  51.4567418
+                                                              ],
+                                                              [
+                                                                  -0.9715378,
+                                                                  51.4567332
+                                                              ],
+                                                              [
+                                                                  -0.9714126,
+                                                                  51.4567251
+                                                              ],
+                                                              [
+                                                                  -0.9712635,
+                                                                  51.4567074
+                                                              ],
+                                                              [
+                                                                  -0.9710744,
+                                                                  51.4566878
+                                                              ],
+                                                              [
+                                                                  -0.970949,
+                                                                  51.4566738
+                                                              ],
+                                                              [
+                                                                  -0.9707472,
+                                                                  51.4566512
+                                                              ],
+                                                              [
+                                                                  -0.9705289,
+                                                                  51.4566163
+                                                              ],
+                                                              [
+                                                                  -0.9703905,
+                                                                  51.4566026
+                                                              ],
+                                                              [
+                                                                  -0.9703246,
+                                                                  51.4566009
+                                                              ],
+                                                              [
+                                                                  -0.9702597,
+                                                                  51.4566102
+                                                              ],
+                                                              [
+                                                                  -0.9702045,
+                                                                  51.4566332
+                                                              ],
+                                                              [
+                                                                  -0.9701696,
+                                                                  51.4566638
+                                                              ]
+                                                          ],
+                                          "type":  "LineString"
+                                      }
+                     },
+                     {
+                         "properties":  {
+                                            "method":  "Editorial rectangle over southern mall beside Queens Walk and Düsseldorf Way, located using OSM and officer report section 2.2.",
+                                            "source":  "reading-reference.geojson",
+                                            "limits":  "Not site boundary, building footprint, impact area or demolition extent.",
+                                            "geometry_role":  "approximate location",
+                                            "case":  "Broad Street Mall",
+                                            "representation":  "indicative area",
+                                            "inferred":  true
+                                        },
+                         "id":  "reading-broad-street-mall",
+                         "type":  "Feature",
+                         "geometry":  {
+                                          "coordinates":  [
+                                                              [
+                                                                  [
+                                                                      -0.97725,
+                                                                      51.4541
+                                                                  ],
+                                                                  [
+                                                                      -0.97555,
+                                                                      51.4541
+                                                                  ],
+                                                                  [
+                                                                      -0.97555,
+                                                                      51.4546
+                                                                  ],
+                                                                  [
+                                                                      -0.97725,
+                                                                      51.4546
+                                                                  ],
+                                                                  [
+                                                                      -0.97725,
+                                                                      51.4541
+                                                                  ]
+                                                              ]
+                                                          ],
+                                          "type":  "Polygon"
+                                      }
+                     },
+                     {
+                         "properties":  {
+                                            "method":  "Editorial rectangle north of the mapped existing auditorium, west of Queens Walk, consistent with the officer report location description.",
+                                            "source":  "reading-reference.geojson",
+                                            "limits":  "Extension vicinity only. Not footprint, approved layout or a survey. No walkway line.",
+                                            "geometry_role":  "approximate location",
+                                            "case":  "Hexagon Studio Theatre",
+                                            "representation":  "indicative area",
+                                            "inferred":  true
+                                        },
+                         "id":  "reading-hexagon-studio",
+                         "type":  "Feature",
+                         "geometry":  {
+                                          "coordinates":  [
+                                                              [
+                                                                  [
+                                                                      -0.97825,
+                                                                      51.45412
+                                                                  ],
+                                                                  [
+                                                                      -0.97755,
+                                                                      51.45412
+                                                                  ],
+                                                                  [
+                                                                      -0.97755,
+                                                                      51.4544
+                                                                  ],
+                                                                  [
+                                                                      -0.97825,
+                                                                      51.4544
+                                                                  ],
+                                                                  [
+                                                                      -0.97825,
+                                                                      51.45412
+                                                                  ]
+                                                              ]
+                                                          ],
+                                          "type":  "Polygon"
+                                      }
+                     }
+                 ],
+    "name":  "Planning design candidates, not verified scheme extents",
+    "licence":  "https://opendatacommons.org/licenses/odbl/1-0/",
+    "checked":  "2026-11-01",
+    "type":  "FeatureCollection",
+    "attribution":  "Contains information from OpenStreetMap, available under ODbL; © OpenStreetMap contributors"
+}

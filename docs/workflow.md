@@ -12,12 +12,13 @@ Make routine, reversible process choices without seeking permission to skip a st
 
 ## Current position
 
-As of 2026-11-01: **focused feasibility check recorded; concrete three-case scope ready for review.**
+As of 2026-11-01: **three-case scope accepted; checked content/geometry specification and static visual board ready for inspection.**
 
 - Project foundations and initial research are recorded.
 - The first resident experience has an agreed outcome and main scope decisions; resident demand has not been validated.
-- A [focused feasibility note](research/2026-11-01-source-visualisation-feasibility.md) supports a three-case recommendation, with current-source, geometry/reuse and visual-verification gaps explicit.
-- Next: review the proposed coverage and acceptance examples in the active plan, then resolve remaining evidence/design checks and separately compare architecture/technology.
+- Friar Street enhancements, Broad Street Mall and the Hexagon Studio Theatre are accepted as initial data, subject to evidence limitations.
+- The [design checkpoint](design/2026-11-01-three-case-specification.md) contains checked content, OSM reference geography, inferred location candidates, a rendered visual board and observable acceptance examples. Current mall status and response-form operation remain unverified; interactive/resident checks remain outstanding.
+- Next: inspect the specification/board, resolve material design changes, then separately compare architecture/technology. Preserve the longer-term direction of multiple UK locations, ongoing ingestion and change tracking without building that framework now.
 - No application stack has been selected and implementation has not started.
 - Active tracker: [First resident experience plan](plans/0001-first-development.md).
 

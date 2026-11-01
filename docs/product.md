@@ -20,7 +20,9 @@ The [active feature plan](plans/0001-first-development.md) records the subsequen
 
 Include attributable early initiatives, meaningful indicative areas/corridors and contextual history where needed. Separate permission, delivery progress, published detail and uncertainty. Keep undated changes accessible alongside source-supported time windows. StreetFlux will not collect comments in this experience; detailed invented futures and faithful architectural reconstruction are unnecessary.
 
-The [focused feasibility check](research/2026-11-01-source-visualisation-feasibility.md) recommends Friar Street enhancements, Broad Street Mall and the Hexagon Studio Theatre, using manually curated evidence and a schematic 2D map/list. This is a concrete recommendation awaiting review, not selected implementation scope. Exact geometry, current-source gaps, visual readability and output-specific reuse remain to be checked. No stack is selected.
+The user accepted **Friar Street enhancements, Broad Street Mall and the Hexagon Studio Theatre** as the initial three-case scope on 2026-11-01, subject to the recorded evidence limitations. The [checked specification and visual board](design/2026-11-01-three-case-specification.md) develop the [feasibility findings](research/2026-11-01-source-visualisation-feasibility.md) into manually curated content, approximate geometry and a schematic map/list treatment. The board is a design proposal; interactive and resident checks remain outstanding. No stack is selected.
+
+These proposals are initial data, not hardcoded application behaviour. The longer-term direction includes multiple UK locations, ongoing ingestion and change tracking. Preserve source versions and proposal history while keeping council-specific interpretation separate from shared rules; do not build a nationwide ingestion framework now.
 
 ## Later possibilities
 
@@ -28,7 +30,7 @@ Comprehensive historical mapping, richer comparison, broader coverage, illustrat
 
 ## Open decisions
 
-- Does the recommended three-case scope and its acceptance examples provide the right first demonstration of the agreed outcome?
+- Does the proposed visual treatment and refined acceptance specification communicate the accepted scope clearly?
 - Do residents understand and value it? Demand and usefulness remain unvalidated.
 - What would distinguish it from existing tools? Differentiation and resident demand remain unvalidated.
 - Can the remaining source, geometry, participation and visual checks support the proposed outputs?

@@ -25,6 +25,8 @@ Reading is the initial pilot, with eventual support for locations across the UK.
 
 These constraints do not call for nationwide datasets, additional integrations, a generic adapter framework, or speculative abstractions now.
 
+The accepted three Reading cases are initial curated data, not special cases in shared application behaviour. The longer-term direction includes ongoing ingestion and change tracking: retain dated source observations and proposal versions rather than replacing history with a current label. Manual curation can exercise that responsibility first; no ingestion scheduler or change-detection framework is selected or required now.
+
 ## Dependency rules to enforce when code exists
 
 - Domain code cannot import UI, map libraries, or source scrapers.
