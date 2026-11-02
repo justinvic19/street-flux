@@ -20,7 +20,7 @@ The [active feature plan](plans/0001-first-development.md) records the subsequen
 
 Include attributable early initiatives, meaningful indicative areas/corridors and contextual history where needed. Separate permission, delivery progress, published detail and uncertainty. Keep undated changes accessible alongside source-supported time windows. StreetFlux will not collect comments in this experience; detailed invented futures and faithful architectural reconstruction are unnecessary.
 
-The user accepted **Friar Street enhancements, Broad Street Mall and the Hexagon Studio Theatre** as the initial three-case scope on 2026-11-01, subject to the recorded evidence limitations. The [checked specification and visual board](design/2026-11-01-three-case-specification.md) develop the [feasibility findings](research/2026-11-01-source-visualisation-feasibility.md) into manually curated content, approximate geometry and a schematic map/list treatment. The board is a design proposal; interactive and resident checks remain outstanding. No stack is selected.
+The user accepted **Friar Street enhancements, Broad Street Mall and the Hexagon Studio Theatre** as the initial three-case scope on 2026-11-01, subject to the recorded evidence limitations, and subsequently confirmed review and commit of the feasibility/design checkpoint. The [checked specification and visual board](design/2026-11-01-three-case-specification.md) develop the [feasibility findings](research/2026-11-01-source-visualisation-feasibility.md) into manually curated content, approximate geometry and a schematic map/list treatment. Detailed controls and timing semantics marked as recommendations remain proposals; interactive and resident checks remain outstanding. The [technology recommendation](research/2026-11-01-technology-options.md) is ready for review; no stack is accepted.
 
 These proposals are initial data, not hardcoded application behaviour. The longer-term direction includes multiple UK locations, ongoing ingestion and change tracking. Preserve source versions and proposal history while keeping council-specific interpretation separate from shared rules; do not build a nationwide ingestion framework now.
 
@@ -30,12 +30,12 @@ Comprehensive historical mapping, richer comparison, broader coverage, illustrat
 
 ## Open decisions
 
-- Does the proposed visual treatment and refined acceptance specification communicate the accepted scope clearly?
+- Does the reviewed visual treatment communicate the accepted scope in an interactive experience? Design review is recorded; browser and resident evidence is still needed.
 - Do residents understand and value it? Demand and usefulness remain unvalidated.
 - What would distinguish it from existing tools? Differentiation and resident demand remain unvalidated.
 - Can the remaining source, geometry, participation and visual checks support the proposed outputs?
 - Which detailed interaction and information best answer the resident's question?
-- Which application stack and map provider deliver the first slice with low maintenance cost?
+- Accept or revise the recommended application stack, renderer, local reference data and first-slice delivery order; select hosted mapping/hosting only when needed.
 - What source access, attribution, and redistribution conditions apply to the chosen material?
 
 Resolve these in the first feature plan as work proceeds. Avoid broad scraping or a large data pipeline before demonstrating the basic experience.

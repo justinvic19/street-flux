@@ -1,8 +1,8 @@
 # First resident experience: discover and understand possible change
 
-Status: resident outcome and initial three-case scope agreed; checked content/geometry specification and static visual board prepared for inspection. Implementation has not started.
+Status: resident outcome and three-case scope agreed; feasibility/design checkpoint reviewed and committed by the user. Architecture/technology recommendation and first implementation slice prepared for review. Implementation has not started.
 
-Planning status (2026-11-01): the user accepted Friar Street enhancements, Broad Street Mall and the Hexagon Studio Theatre, subject to recorded evidence limitations. The combined resident outcome, early-initiative evidence threshold and curated multi-change coverage remain agreed. The earlier one-development scope is superseded. No stack selected. Detailed visual/control proposals remain reviewable recommendations.
+Planning status (2026-11-01): the user confirmed review and commit of the feasibility/design checkpoint and authorised architecture/technology planning. Friar Street enhancements, Broad Street Mall and Hexagon Studio Theatre remain accepted initial data, with the agreed resident outcome, evidence threshold and curated coverage. Review does not resolve evidence gaps or approve detailed recommended controls/timing semantics. React/TypeScript, Vite, Leaflet and local reference data are now recommended, not accepted selections. The earlier one-development scope is superseded.
 
 ## Outcome and scope
 
@@ -51,11 +51,11 @@ Accepted **three curated changes across western/central Reading town centre, fro
 
 The [feasibility note](../research/2026-11-01-source-visualisation-feasibility.md) records the earlier checks. The [content/geometry specification](../design/2026-11-01-three-case-specification.md) and [visual board](../design/reading-experience-board.png) record this checkpoint's source rechecks, design candidates and remaining gaps. The Delivery Plan categories differ across these cases; keep their document-specific meanings rather than treating them as a universal permission ladder. No source-map tracing or faithful 3D is necessary.
 
-Recommend one working vertical slice: manually curated evidence records → selectable 2D map and equivalent list → readable explanation/history → contextual official participation route. Include a small horizon control and independent permission/delivery filters. Default to all selected changes; propose next-year/next-five-years/all-known-future presets, with Timing unknown initially enabled. Past unresolved targets remain visible in a separately labelled group. Opening-to-use is proposed as a relevant milestone, explicitly distinct from construction completion; retain seasonal precision.
+Recommend the first working vertical slice: manually curated evidence records → selectable 2D map and equivalent list → readable explanation/history → contextual official participation route, for all three cases. Start with all selected changes, displaying source-stated timing and unknowns without an interactive horizon/status filter. This is a proposed delivery order, not a reduction of the accepted experience: the next slice adds horizon and independent permission/delivery filtering once their remaining semantics are agreed. Next-year/next-five-years/all-known-future presets, past-target grouping and opening-to-use matching remain recommendations. Preserve seasonal wording in the first slice without inventing day boundaries.
 
 Retain stronger fill for supported delivery, with readable outlines and labels. Permission does not increase fill strength by itself. The visual board proposes opaque pale/strong teal fills, dashed approximate edges and a neutral selection outline; demolition stays in text. Static rendering and contrast checks are recorded, while browser/interaction and resident checks remain outstanding. No overlapping transparency implies greater progress.
 
-Proposed exclusions for this slice: accounts, internal comments, broad scraping/API ingestion, automatic document extraction, route/shadow simulation, street-level/3D reconstruction, and a comprehensive historic map. Contextual history and meaningful areas remain included. No implementation or provider choice is implied.
+Proposed exclusions for this slice: accounts, internal comments, broad scraping/API ingestion, automatic document extraction, route/shadow simulation, street-level/3D reconstruction, comprehensive historic mapping and interactive timing/status filters. Contextual history, meaningful areas and timing explanations remain included. No implementation or provider choice is accepted by this recommendation.
 
 Publication prerequisites: check reference geography and each generated extent; retain source-specific rights/attribution; inspect the official participation destination; recheck time-sensitive claims. Broad Street Mall may remain in the scope with an honestly dated last-known position if its current notice cannot be obtained; it must not acquire a guessed status. Do not convert the advertised consultation closing date into an unagreed launch deadline.
 
@@ -63,23 +63,40 @@ Proposed resident validation: 3–5 regular town-centre users attempt the accept
 
 ## Proposed test interfaces
 
-These interfaces are candidates, not previously approved implementation decisions.
+See [architecture interfaces](../architecture.md#proposed-modules-and-interfaces). Recommendations, not approved implementation:
 
-- Record validation/normalization: catches lost provenance, invalid status interpretation, and geometry metadata omissions; does not prove that a source is true.
-- Resident-facing map/detail interaction: catches selection and evidence-display regressions; does not establish coordinate accuracy by itself.
-- Timing/status selection: fixed as-of date, supported precision, unknown/stale groups, and independent permission/delivery facts; expected matches come from the stated rules and manually checked records.
-- Participation presentation: invitation versus application comments, advertised deadline versus physical milestone, and closed versus unverified routes.
+- `validateCatalogue(input)`: accepted unknown/missing geometry versus invalid supplied data; namespaced identity, evidence/history references and provenance. Returns structured issues; never verifies source truth.
+- `explore(catalogue, {locationId, selectedId, asOfDate})`: consistent list/map/detail claims, dated delivery, uncertainty, history and participation presentation. Explicit viewing date; no hidden clock or external calls. This does not reconstruct historical knowledge from a newer catalogue.
+- Actual browser interface: select by map and native HTML list controls, read equivalent evidence/history and follow clearly named official links; failure of the map does not lose the list. Test real Leaflet integration rather than mocking renderer internals.
 
-Resolve the actual interface shape alongside stack selection. Expected records should be independently checked against the source.
+Expected values come from the checked specification/source register, reviewed independently of transformation code. Keep actual-source fixtures and synthetic edge cases separate. No verified approved-but-unbuilt source case has been established; synthetic cases can test that rule but cannot fill the evidence gap.
+
+### First-slice observable examples
+
+Use **2026-11-01, Europe/London** as the fixed baseline. These are unrun acceptance specifications, not new claims of source verification.
+
+| Example | Expected observation / interface |
+| --- | --- |
+| All initial records | Three list entries and three labelled map locations; incomplete-coverage notice. Selecting each by either route exposes the same dated claims, sources, uncertainty, history and participation context. Count derives from data. |
+| Friar Street | Early initiative, physical timing unknown and indicative corridor. No fixed pedestrianisation layout, 2040 construction date or consultation-as-construction date. |
+| Mall | Conditional committee resolution dated 2025-04-30; current issued permission and delivery unverified. Lapsed 182137 and withdrawn PL/24/0174 remain distinct history; conflicting affordable-housing figures remain in evidence notes. No whole-mall demolition polygon. |
+| Theatre | Work reported 2026-10-07 and opening target spring 2027, with no invented day/completion claim. Original/revised design history and unverified issued variation are readable. Approximate area stays distinct from the existing auditorium. |
+| Passage of time | At synthetic 2028-01-01 without new evidence, the spring 2027 target is past with outcome unverified; the 2026 work report remains dated, not a claim that work is currently underway. At 2026-12-01 the advertised consultation deadline is past, extension unverified; do not claim the form is closed. This recommends copy behaviour, not a freshness TTL or seasonal matching convention. |
+| Participation | Organiser, requested town-centre priorities, advertised 2026-11-30 deadline, check date and official invitation are shown. Form operation remains unverified and there is no verified scheme-specific comment route. StreetFlux collects no response. |
+| Geometry/failure | Synthetic missing geometry retains a list/detail record. Invalid supplied geometry yields a validation error rather than silent plotting. Synthetic overlaps offer every matching choice without darkening fill. Renderer failure leaves readable list/evidence. |
+| Reuse/history | A clearly synthetic other-authority record can share a local application reference with Reading without identity collision. Add a dated revision without losing earlier evidence/history. No shared rule branches on case name, authority or count. |
+| Independent status | A synthetic issued-permission claim with unknown delivery remains unknown delivery and receives no stronger delivery fill. An unmapped source category remains uninterpreted; a Reading label is not a UK-wide status rule. |
+| Accessible reading | Keyboard can reach every record/source/link; selection remains understandable with screen reader, colour disabled, 200% text zoom and narrow list/detail layout. Approximation, coverage and attribution remain visible in overview, selected and site-scale map states. |
+
+Full-year filtering examples in the [design specification](../design/2026-11-01-three-case-specification.md#observable-acceptance-examples) remain targets for the subsequent timing/filter slice. Seasonal boundary comparison, ongoing-work matching, exact presets, filter vocabulary and default past-target grouping require agreement before executable tests fix them as behaviour. No silent calendar convention is selected here.
 
 ## Next steps
 
-1. Inspect the checked specification, candidate geometry and visual board. Scope acceptance is recorded; do not ask again. Resolve material design changes and the listed evidence gaps where access permits.
-2. In a subsequent task, settle remaining timing/control semantics and compare architecture/technology. No stack selection or application code in this checkpoint.
-3. Prepare the permitted checked fixture and define the first public interface. Preserve actual-source cases and clearly labelled synthetic edge cases separately; do not invent a verified approved-but-unbuilt case to fill a test category.
-4. Deliver one failing behaviour test, implementation, and green-test refactoring cycle at a time.
-5. Inspect the UI and run build, relevant automated tests, and dependency checks.
-6. Update this plan with results and unresolved issues, then stop for the user's inspection. The user commits manually; do not commit or push.
+1. Review the [technology comparison](../research/2026-11-01-technology-options.md), architecture interfaces and proposed first-slice delivery order. No need to re-approve the three-case scope. No further product answer blocks completion of this planning checkpoint.
+2. When implementation is requested with a chosen stack/slice, prepare permitted checked fixtures and observe a relevant failing test through the public interface before implementing that behaviour. Progress through the same slice with green-test refactoring.
+3. Document/run actual install, dev, test, browser-test, lint, type-check, data-validation, dependency and build commands in README. Inspect map/list/evidence and accessibility in a browser. Record failures and material gaps honestly.
+4. Update this plan and stop for user inspection after this one working slice. The user commits; do not commit/push or begin another slice automatically.
+5. Subsequently agree timing/filter details and implement that slice separately. Before public release, recheck time-sensitive evidence, source rights, participation destination and geographic readability; resident validation remains outstanding. No hosting account or paid provider is required for local inspection.
 
 ## Decisions and evidence
 
@@ -93,9 +110,17 @@ The UK expansion goal, Reading pilot, combined resident outcome, three-case init
 
 ## Unresolved issues and next action
 
-The scope is accepted; resident demand is not validated. Current mall permission/delivery, issued theatre variation notice and response-form operation remain unverified. Reference geography and indicative candidates are now checked at vicinity level; exact footprints/walkway remain absent. The static board has been inspected, but browser/accessibility/resident checks remain outstanding. Seasonal boundary rules and exact controls remain recommendations. Architecture, stack and provider remain unselected.
+The scope and reviewed checkpoint are recorded; resident demand is not validated. Current mall permission/delivery, issued theatre variation notice and response-form operation remain unverified. Reference geography/candidates are checked only at vicinity level; exact footprints/walkway remain absent. User design review does not establish survey accuracy, rights clearance or interactive accessibility. Browser/resident checks are outstanding. Seasonal boundaries, exact controls and the proposed slice ordering remain recommendations. Architecture, stack and provider recommendations await review; no choice has been accepted.
 
-Next action: user inspection of the [specification and board](../design/2026-11-01-three-case-specification.md), followed by any material design revisions and a separately authorised architecture/technology comparison. Preserve settled decisions. Planning only: no application code, commits, or pushes.
+Next action: user inspection of this architecture/technology recommendation and first-slice plan. Preserve settled decisions and evidence gaps. Planning only: no application code, dependencies, services, commits or pushes.
+
+### Architecture and technology planning checkpoint (2026-11-01)
+
+- Recorded the user's confirmation that the feasibility/design checkpoint was reviewed and committed. Advanced workflow to architecture/technology and deliverable-slice planning; detailed recommended semantics were not promoted to decisions.
+- Read the requested documents, local codebase-design skill and deepening reference; inspected the actual PNG, GeoJSON metadata and relevant research handoffs.
+- Compared three application stacks, Leaflet/MapLibre, local OSM/MapTiler/OS geography options and static hosting constraints using current official sources. Recommended React/TypeScript + Vite + Leaflet with local checked reference data and no runtime provider dependency. No ADR: no costly-to-reverse choice is accepted.
+- Defined catalogue validation and resident exploration interfaces, manual source-update/history flow, source-specific interpretation, renderer isolation and executable dependency-check direction. Refined the first vertical slice and separated remaining timing/filter recommendations.
+- Verification: `git diff --check` passed. Separate Node-based checks passed for local links across 21 Markdown files (including six skill entrypoints) and verified all 21 pinned skill files unchanged. `python scripts/check_harness.py` and `py scripts/check_harness.py` could not start because neither launcher is available; the Python harness is not claimed passed. Reviewed the document diff and new comparison for scope, source attribution, interface clarity and decision status. No application install, test, build, browser or resident check ran; no application exists.
 
 ### Scope acceptance and design checkpoint (2026-11-01)
 

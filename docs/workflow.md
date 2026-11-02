@@ -12,14 +12,15 @@ Make routine, reversible process choices without seeking permission to skip a st
 
 ## Current position
 
-As of 2026-11-01: **three-case scope accepted; checked content/geometry specification and static visual board ready for inspection.**
+As of 2026-11-01: **feasibility/design checkpoint reviewed and committed by the user; architecture/technology and first-slice recommendations prepared for review (stages 4–5).**
 
 - Project foundations and initial research are recorded.
 - The first resident experience has an agreed outcome and main scope decisions; resident demand has not been validated.
 - Friar Street enhancements, Broad Street Mall and the Hexagon Studio Theatre are accepted as initial data, subject to evidence limitations.
-- The [design checkpoint](design/2026-11-01-three-case-specification.md) contains checked content, OSM reference geography, inferred location candidates, a rendered visual board and observable acceptance examples. Current mall status and response-form operation remain unverified; interactive/resident checks remain outstanding.
-- Next: inspect the specification/board, resolve material design changes, then separately compare architecture/technology. Preserve the longer-term direction of multiple UK locations, ongoing ingestion and change tracking without building that framework now.
-- No application stack has been selected and implementation has not started.
+- The user confirmed review and commit of the [design checkpoint](design/2026-11-01-three-case-specification.md). This does not settle recommended control/timing semantics or resolve mall status, theatre issued variation, form operation, precise geometry, rights or interactive/resident checks.
+- The [technology comparison](research/2026-11-01-technology-options.md) and [architecture](architecture.md) recommend React/TypeScript, Vite, Leaflet and local reference data, with source interpretation separate from shared rules. Multiple UK locations and ongoing ingestion/history remain the direction; no national framework is proposed now.
+- Next: inspect these recommendations and the bounded first-slice plan. The proposed first slice covers all three cases through map/list, evidence/history and participation; interactive filters follow after remaining semantics are agreed. This delivery order is not yet accepted.
+- No stack/provider has been accepted, application code/dependencies added, services provisioned or implementation started.
 - Active tracker: [First resident experience plan](plans/0001-first-development.md).
 
 ## Stages

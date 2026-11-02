@@ -2,6 +2,8 @@
 
 Planning/design checkpoint, 2026-11-01 (Europe/London). The user accepted Friar Street enhancements, Broad Street Mall and the Hexagon Studio Theatre as the initial three cases, subject to evidence limitations. This specification and the [visual board](reading-experience-board.png) are reviewable design proposals, not an implemented experience or publication approval. No stack or map provider has been selected.
 
+Subsequent checkpoint review, 2026-11-01: the user confirmed review and commit of these artefacts and requested architecture/technology planning. Preserve the accepted scope and settled decisions; detailed controls and timing semantics identified below as recommendations remain proposals. Design review does not resolve the recorded source, geometry, rights, browser or resident evidence gaps. See the [active plan](../plans/0001-first-development.md) and [technology comparison](../research/2026-11-01-technology-options.md) for the current stage.
+
 ## Deliverables and scope
 
 - [Visual board](reading-experience-board.png): map/list, selected theatre explanation, evidence, uncertainty, participation, and a narrow-view composition. Static artwork; controls and links pictured here do not operate.
@@ -91,7 +93,7 @@ Source coordinates are WGS84 geographic degrees; XML lat/lon become GeoJSON **[l
 | Mall | Editorial rectangle, west/east −0.97725/−0.97555 and south/north 51.45410/51.45460. Checked against OSM mall way 41422149 v19, Queens Walk 3247685 v10 and Düsseldorf Way 3247687 v13; consistent with S2's southern-side description. | Intentionally simplified vicinity. Includes no asserted legal extent, demolition outline, tower arrangement or basement boundary. |
 | Theatre | Editorial rectangle, west/east −0.97825/−0.97755 and south/north 51.45412/51.45440. North of OSM existing theatre way 41424282 v15 and west of Queens Walk; consistent with S6's textual location. | Position checked at vicinity level only; no verified current extension footprint. Walkway endpoints/alignment omitted. |
 
-Codex compared object names, coordinate ranges, east/north relationships and the rendered shapes to the source descriptions. Automated checks confirmed all 20 features have two-coordinate positions in the retrieved Reading bounds and all polygon rings close; indicative rectangles are nonzero, axis-aligned rings. The corridor joins share coordinates. This is desk checking by the same curator, not an independent survey or human second review. Candidate extents still need the user's geographic inspection and eventual in-browser review. If an extent proves misleading, retain the record and state geometry unavailable rather than inventing another boundary.
+Codex compared object names, coordinate ranges, east/north relationships and the rendered shapes to the source descriptions. Automated checks confirmed all 20 features have two-coordinate positions in the retrieved Reading bounds and all polygon rings close; indicative rectangles are nonzero, axis-aligned rings. The corridor joins share coordinates. These technical checks were desk checking by the same curator, not an independent survey. Subsequent user review of the design checkpoint is recorded above; in-browser inspection and any independent geographic verification remain outstanding. If an extent proves misleading, retain the record and state geometry unavailable rather than inventing another boundary.
 
 ### Output-specific reuse
 
@@ -129,9 +131,9 @@ Browser inspection, keyboard/screen-reader behaviour, actual zoom/site-scale lay
 | Mall issued decision and delivery | Keep current status unverified. Inspect the live register/issued notice when accessible; record any newer dated evidence without overwriting the conditional history. Does not remove this accepted case. |
 | Response-form operation | Invitation/link verified; form unverified. Inspect the actual public form without submitting a response before promoting a direct response action. Fallback invitation remains usable. |
 | Theatre issued variation notice | Retain the checked original-permission and committee-history wording. Inspect the notice before claiming current issued variation/conditions verified. Construction evidence is independently supported. |
-| Geographic/editorial review | Reference extract and candidate locations now exist. Review the actual shapes with labels; current footprint and walkway geometry remain deliberately absent. |
+| Geographic/editorial review | User design review is recorded. Reference/candidate geometry remains vicinity-level desk checking, not an independent survey; in-browser readability still needs inspection. Current footprint and walkway geometry remain deliberately absent. |
 | Timing/control details | Full-year examples are concrete; seasonal boundary comparison, freshness presentation and exact controls remain proposed. Do not convert these recommendations into user-approved rules. |
 | Browser and resident checks | Static board inspected; interactive and resident checks pending. Resolve any repeated confusion before wider use. |
-| Architecture/technology | Separate subsequent task after design review. No choice or application code in this checkpoint. |
+| Architecture/technology | Subsequent planning now recorded in the active plan and architecture. Recommendations await review; no stack accepted or code implemented. |
 
-Next action: user inspection of this specification and board, then settle any material design changes and separately authorise architecture/technology comparison. No evidence gap requires the user to guess a source fact. No commit or push.
+Current next action: inspect the architecture/technology recommendation and proposed first-slice delivery order in the active plan. Specification/board review has been recorded; do not repeat that gate or treat it as source verification. No evidence gap requires the user to guess a source fact. No commit or push.
