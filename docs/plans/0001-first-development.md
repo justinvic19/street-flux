@@ -1,6 +1,46 @@
 # First resident experience: discover and understand possible change
 
-Status: resident outcome and three-case scope agreed; feasibility/design checkpoint reviewed and committed by the user. Architecture/technology recommendation and first implementation slice prepared for review. Implementation has not started.
+Status (2026-11-02): first working slice implemented and verified for local user inspection. The user accepted React + TypeScript + Vite, Leaflet and checked local OSM reference geometry. Stop here; filters, services, deployment, commits and pushes have not begun. The committed checkpoints and pre-existing uncommitted workflow/stage audit are retained and advanced below.
+
+### Implementation checkpoint (2026-11-02)
+
+- Accepted scope: all three cases via map and accessible list, evidence/history, source-stated timing, uncertainty, contextual official participation and visible approximate geometry/incomplete coverage. Interactive time/status filters are deferred to a separate slice. No services, deployment, commits or pushes.
+- Initial working tree: only this plan and `docs/workflow.md` modified. Existing uncommitted workflow position and stage/skill audit inspected and preserved; dated historical entries below are not present-tense blockers.
+- Skills actually used: local `tdd` (including tests/mocking references) for incremental public-interface failure → implementation → verification; `codebase-design` for catalogue/exploration/map interfaces; `diagnosing-bugs` for map presentation and Windows test-server teardown defects; `sites:sites` local-only workflow/preview reference; `computer-use:computer-use` guidance for attempted native Chrome inspection. No delegation, domain-term changes or architecture survey.
+- Interfaces under test: `validateCatalogue(unknown)` for structural/provenance/geometry safety; `explore(catalogue, query)` for data-driven dated presentation; real browser map/list/detail for resident interaction. Validation cannot verify source truth; synthetic examples cannot resolve checked evidence gaps.
+- Implementation choices: pinned Node 24.19.0 and exact dependency versions/lockfile; local data with source links, no council documents or remote tiles. Seasonal text remains intact; stale seasonal targets can be identified after the entire stated year without inventing seasonal day boundaries.
+- Completed: checked content → validation → deterministic exploration → real Leaflet map/equivalent list → evidence/history and contextual participation for all three cases. Reading interpretation and viewport/label configuration stay outside shared rules. Original GeoJSON bytes/provenance remain downloadable; no council documents/images bundled.
+- Presentation: opaque delivery fills, dashed approximation, independent selection/focus, live selection announcement, keyboard map shapes, overlap choices, list-only fallback, selected-location zoom and responsive numeric labels. No horizon/status controls. Approximation remains visible at site scale.
+
+#### Failure and verification evidence (2026-11-02)
+
+Observed failures before the relevant implementation: unknown/missing-geometry acceptance; dangling evidence/history references; invalid geometry/identity/undated delivery rejection; theatre discovery/dated target presentation; synthetic passage-of-time notices; browser three-case selection; synthetic overlap choices; selected-location zoom. Checked expected facts were manually transcribed from the specification, not recomputed from transformation code. Synthetic fixtures are labelled and cannot establish approved-but-unbuilt source evidence or current council status.
+
+Visual inspection exposed Leaflet CSS overriding neutral reference labels/background and resizing leaving geometry outside the narrow viewport. A browser regression reproduced both; stronger CSS selectors and refitting on resize fixed them. Reduced reference-label density, numeric narrow-map labels and pale corridor interior restored the board's evidence meaning. No coordinates were redrawn. The seasonal-staleness rule marks a target past only after its entire stated year, without inventing seasonal boundaries.
+
+Windows browser-runner teardown initially stalled after passing assertions: its spawned Vite process did not close through Playwright's process-tree termination in this sandbox. Closing the known owned process released the runner. Test setup now owns Vite in-process and closes it normally; the final seven-test command exits in about nine seconds, and the built-output check in about two seconds. The passing map-failure test deliberately logs a lazy-import fetch error; ordinary presentation has no page errors or external requests.
+
+| Check | Result and limits |
+| --- | --- |
+| Install | `npm.cmd ci --cache .npm-cache --fetch-retries=0` passed from the lockfile: 190 packages installed, npm audit 0 vulnerabilities. Registry access used sandbox escalation; no account/service provisioned. Lint-only `minimatch` 11.0.1 override resolves the reported advisory; lint rechecked. |
+| Development | Actual Vite dev command served the application on loopback port 5173 and was exercised in Chrome. README records the Windows `npm.cmd` command. Owned test servers closed. |
+| Public-interface tests | `npm.cmd test`: 7 passed. Checked-source transcription tests remain distinct from synthetic date/history/missing-geometry/other-authority rules. |
+| Browser | `npm.cmd run test:browser`: 7 passed in installed Chrome. Every-case map/list equivalence, keyboard focus/pressed state/live-region text, overlap choices, map fallback, 320px reflow with 200% text, resize, selected site-scale view, reduced motion and monochrome capture. Targeted axe A/AA checks: no violations in the exercised selected view. |
+| Lint/types/dependencies | `npm.cmd run lint` and `npm.cmd run typecheck` passed. Import rules cover 7 application/curation modules. `node scripts/check-dependencies.mjs --probe` intentionally exited 1 for Leaflet/UI/Reading imports into shared code. |
+| Data | `npm.cmd run validate:data` passed: 3 records, 17 reference and 3 indicative features. References, dates, provenance, supported geometry validity/closure, OSM versions and Reading coordinate bounds checked. This is not fact checking. |
+| Build/preview | `npm.cmd run build` passed; separate map chunk, unchanged GeoJSON downloads and runtime licence notices in `dist/`. `npm.cmd run test:built` passed the same three-case acceptance test against the static output on port 4173. Nothing deployed. |
+| Visual inspection | Chrome-generated desktop, mobile, evidence detail, site-scale and monochrome screenshots in ignored `test-results/` inspected; 200% reflow screenshot also captured. Browser connector unavailable and native Chrome app access timed out. Real headless Chrome interaction and screenshot inspection succeeded. |
+| Harness/docs | `python scripts/check_harness.py` and `py scripts/check_harness.py` could not start: neither interpreter on PATH. Supplementary Node checks passed for all 21 pinned files, 6 skill entrypoints and local links in 22 Markdown files. `git diff --check` passed. Python harness is not claimed passed. |
+
+#### Remaining gaps and next action
+
+- Mall current issued decision/delivery, theatre issued variation/current conditions and participation form operation/questions/account/submission availability remain unverified. Source check dates remain 2026-11-01; no new source audit, form submission or login. Official-link destinations are checked against the recorded specification.
+- Geometry is vicinity-level desk checking, not a survey. Current footprints, walkway alignment and demolition/impact boundaries remain absent. Source/reuse limitations remain; publication needs the recorded fresh source/rights/participation checks.
+- Human screen-reader use, browser-UI zoom controls, physical touch devices, other browser engines and resident comprehension remain untested. Focus/live-region/axe/reflow/monochrome checks do not establish conformance or usefulness. The 200% check is text scaling, not a manual browser-zoom session.
+- The schema supports LineStrings and single-ring Polygons; unsupported geometry fails explicitly, missing geometry stays valid. Exact seasonal boundaries and filtering remain deferred. No glossary change or ADR needed.
+- **Next action: user inspection of this slice and manual commit if desired.** Do not start the filter slice automatically. No service provisioning, deployment, commit or push occurred.
+
+Earlier planning status, proposals and audit entries below are historical context. This checkpoint records the transition authorised by the user; filter semantics and source gaps remain unresolved.
 
 Planning status (2026-11-01): the user confirmed review and commit of the feasibility/design checkpoint and authorised architecture/technology planning. Friar Street enhancements, Broad Street Mall and Hexagon Studio Theatre remain accepted initial data, with the agreed resident outcome, evidence threshold and curated coverage. Review does not resolve evidence gaps or approve detailed recommended controls/timing semantics. React/TypeScript, Vite, Leaflet and local reference data are now recommended, not accepted selections. The earlier one-development scope is superseded.
 
@@ -112,7 +152,27 @@ The UK expansion goal, Reading pilot, combined resident outcome, three-case init
 
 The scope and reviewed checkpoint are recorded; resident demand is not validated. Current mall permission/delivery, issued theatre variation notice and response-form operation remain unverified. Reference geography/candidates are checked only at vicinity level; exact footprints/walkway remain absent. User design review does not establish survey accuracy, rights clearance or interactive accessibility. Browser/resident checks are outstanding. Seasonal boundaries, exact controls and the proposed slice ordering remain recommendations. Architecture, stack and provider recommendations await review; no choice has been accepted.
 
-Next action: user inspection of this architecture/technology recommendation and first-slice plan. Preserve settled decisions and evidence gaps. Planning only: no application code, dependencies, services, commits or pushes.
+Next action: when the user requests implementation, record the chosen stack and first-slice scope and begin stage 6. The planning checkpoint is committed; do not repeat its review as an automatic gate. Preserve settled decisions and evidence gaps. Until that transition, planning only: no application code, dependencies, services, commits or pushes.
+
+### Stage and skill audit (2026-11-02)
+
+The original audit recorded the user's committed architecture/technology and slice-planning checkpoint, with stage 6 next. The user subsequently authorised the first slice and accepted its stack; this audit is now advanced to local inspection after stages 6–10. This does not approve deferred timing/control details. Earlier dated entries remain historical records.
+
+| Stage | Current position | Confirmed skill use / prospective use |
+| --- | --- | --- |
+| 1. Foundations/research | Initial work complete | Skills installed and documented; installation is not evidence of use. No complete historical skill-use log. |
+| 2. Discovery/scope | Resident outcome and three cases agreed; demand unvalidated | No explicit skill-use record for these rounds. Use `domain-modeling` for future domain-term changes; `grilling` only for a requested stress-test or applicable survey workflow. |
+| 3. Feasibility/design | Checkpoint reviewed/committed; evidence gaps remain | Source research, geometry checks and static board inspection recorded; no named skill invocation confirmed by the log. |
+| 4. Architecture/technology | Comparison/interfaces prepared and committed | Confirmed: `codebase-design` and its deepening reference, recorded in the architecture checkpoint below. |
+| 5. Deliverable slices | First slice accepted and implemented; filters deferred | Public interfaces informed by `codebase-design`; subsequent TDD execution recorded above. |
+| 6. Implementation | First authorised slice implemented | Confirmed: local `tdd`, `codebase-design`, Sites local-only workflow. No new domain terms. |
+| 7. Application/code inspection | Chrome tests/screenshots and code review completed; limits above | Keyboard/axe/reflow and visual inspection. Computer-use guidance applied to native attempt, which timed out; headless screenshot inspection succeeded. |
+| 8. Defects/requirements | Map readability and test-server teardown defects fixed | Confirmed: `diagnosing-bugs` and `tdd`. No filter-scope expansion. |
+| 9. Independent review | Optional; not performed | Separate agent only when explicitly requested. `improve-codebase-architecture` is a distinct, explicitly requested architecture survey, not the default review step. |
+| 10. Final verification/commit | Application checks passed as recorded; awaiting inspection | Python harness unavailable; supplementary checks passed. User commits manually; no commit/push performed. |
+| 11. Resident validation | Not started | Resident tasks and feedback; no dedicated local skill. Can begin with an early working prototype. |
+
+Future progress entries should name skills actually used and their purpose; distinguish intended use from completed use. Do not reconstruct missing historical invocations from the presence of a glossary, tests or installed skills. The original audit had documentation/link checks only; subsequent application verification is recorded in the implementation checkpoint above.
 
 ### Architecture and technology planning checkpoint (2026-11-01)
 

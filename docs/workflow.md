@@ -12,16 +12,19 @@ Make routine, reversible process choices without seeking permission to skip a st
 
 ## Current position
 
-As of 2026-11-01: **feasibility/design checkpoint reviewed and committed by the user; architecture/technology and first-slice recommendations prepared for review (stages 4–5).**
+As of 2026-11-02: **first authorised working slice implemented and locally verified (stages 6–10); stopped for user inspection and manual commit.**
 
 - Project foundations and initial research are recorded.
 - The first resident experience has an agreed outcome and main scope decisions; resident demand has not been validated.
 - Friar Street enhancements, Broad Street Mall and the Hexagon Studio Theatre are accepted as initial data, subject to evidence limitations.
 - The user confirmed review and commit of the [design checkpoint](design/2026-11-01-three-case-specification.md). This does not settle recommended control/timing semantics or resolve mall status, theatre issued variation, form operation, precise geometry, rights or interactive/resident checks.
 - The [technology comparison](research/2026-11-01-technology-options.md) and [architecture](architecture.md) recommend React/TypeScript, Vite, Leaflet and local reference data, with source interpretation separate from shared rules. Multiple UK locations and ongoing ingestion/history remain the direction; no national framework is proposed now.
-- Next: inspect these recommendations and the bounded first-slice plan. The proposed first slice covers all three cases through map/list, evidence/history and participation; interactive filters follow after remaining semantics are agreed. This delivery order is not yet accepted.
-- No stack/provider has been accepted, application code/dependencies added, services provisioned or implementation started.
+- The user confirmed committing the architecture/technology and first-slice planning documents. The proposed first slice covers all three cases through map/list, evidence/history and participation; interactive filters follow after remaining semantics are agreed. Committing the recommendations does not turn every proposed detail into an accepted rule.
+- The user has now accepted React + TypeScript + Vite, Leaflet and checked local OSM geometry, and authorised the three-case first slice. Interactive time/status filters follow in a separate slice; the earlier planning-only constraint has ended for this slice.
+- The first slice is implemented: three-case map/list, evidence/history/timing/uncertainty, approximate geometry and participation. Verification and remaining evidence/accessibility gaps are in the active plan. Python remains unavailable; supplementary checks do not replace its execution.
+- Next: user inspection. Do not begin filters or provision/deploy services. No commits or pushes performed; the user commits manually.
 - Active tracker: [First resident experience plan](plans/0001-first-development.md).
+- Confirmed and prospective skill use is recorded in the plan's [stage and skill audit](plans/0001-first-development.md#stage-and-skill-audit-2026-11-02). Skills are selected for the task, not required mechanically at every stage.
 
 ## Stages
 

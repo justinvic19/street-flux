@@ -1,0 +1,101 @@
+import { Component, lazy, Suspense, useCallback, useMemo, useState } from 'react';
+import type { ReactNode } from 'react';
+import { explore, formatDate } from '../exploration';
+import type { Catalogue } from '../catalogue';
+import type { Entry } from '../exploration';
+import type { MapConfig } from './MapView';
+
+const MapView = lazy(() => import('./MapView'));
+class MapFailure extends Component<{ children: ReactNode }, { failed: boolean }> {
+  state = { failed: false };
+  static getDerivedStateFromError() { return { failed: true }; }
+  render() { return this.state.failed ? <p role="status" className="map-fallback">Map unavailable. All changes, evidence and participation links are available in the list.</p> : this.props.children; }
+}
+
+export function Explorer({ catalogue, locationId, asOfDate, mapConfig }: { catalogue: Catalogue; locationId: string; asOfDate: string; mapConfig: MapConfig }) {
+  const model = useMemo(() => explore(catalogue, { locationId, selectedId: null, asOfDate }), [catalogue, locationId, asOfDate]);
+  const [selectedId, setSelectedId] = useState<string | null>(null);
+  const select = useCallback((id: string) => setSelectedId(id), []);
+  const selected = model.entries.find(e => e.id === selectedId);
+  if (!model.location) return <main><h1>Location unavailable</h1><p>No catalogue is available for this location.</p></main>;
+  return <>
+    <a className="skip-link" href="#changes">Skip to changes</a>
+    <header className="page-header"><div className="brand">STREETFLUX <span> / {model.location.name}</span></div><span className="pilot-tag">LOCAL PILOT</span></header>
+    <main>
+      <section className="introduction" aria-labelledby="page-title">
+        <p className="eyebrow">Familiar places. Possible futures.</p>
+        <h1 id="page-title">See what could change.</h1>
+        <p className="lede">Explore proposals and early ideas for {model.location.name} town centre. Find what is known, what is uncertain, and where your voice can help.</p>
+        <p className="coverage">{model.location.coverage}</p>
+      </section>
+      <div className="exploration-grid">
+        <section id="changes" aria-labelledby="changes-title" className="change-list">
+          <div className="section-heading"><h2 id="changes-title">Choose a change</h2><span>{model.entries.length} places</span></div>
+          <ul>{model.entries.map((entry, i) => <li key={entry.id}>
+            <button className={`change-card ${selectedId === entry.id ? 'is-selected' : ''}`} aria-label={entry.name} aria-pressed={selectedId === entry.id} aria-controls="selected-change" onClick={() => select(entry.id)}>
+              <span className="card-heading"><span className="place-number">{i + 1}</span><strong>{entry.name}</strong></span>
+              <span className="kind">{entry.kindLabel}</span>
+              <span className={`delivery ${entry.deliveryEmphasis ? 'reported' : ''}`}>{entry.deliveryLabel}</span>
+              <span>{entry.timingLabel}</span>
+              <span className="geometry-label">{entry.geometryLabel}{selectedId === entry.id ? ' · Selected' : ''}</span>
+            </button>
+          </li>)}</ul>
+          {selected && <a className="selected-evidence-link" href="#selected-change">Read {selected.name} evidence ↓</a>}
+        </section>
+        <section aria-labelledby="map-title" className="map-section">
+          <div className="section-heading"><h2 id="map-title">Where change is being considered</h2><span aria-label="North is up">N ↑</span></div>
+          <div className="map-frame"><MapFailure><Suspense fallback={<p>Loading map… The list is ready to use.</p>}><MapView entries={model.entries} selectedId={selectedId} config={mapConfig} onSelect={select} /></Suspense></MapFailure></div>
+          <div className="legend"><span><i className="swatch" />Delivery unverified</span><span><i className="swatch strong" />Work reported (dated)</span></div>
+          <p className="map-note">Dashed shapes are approximate locations, not site, demolition or impact boundaries. Numbers match the list. Dark outline = selected. Corridor width is a screen symbol, not an affected area.</p>
+          <p className="map-note">Sparse existing-place reference, checked {formatDate(mapConfig.checked)}. No live basemap. <a href={mapConfig.referenceDownload} download="reading-reference.geojson">Reference GeoJSON</a> · <a href={mapConfig.indicativeDownload} download="reading-indicative-geometry.geojson">Indicative GeoJSON</a> · <a href="https://opendatacommons.org/licenses/odbl/1-0/">ODbL 1.0</a></p>
+        </section>
+      </div>
+      <p className="selection-announcement" role="status" aria-live="polite">{model.entries.length} changes. {selected ? `Selected: ${selected.name}. Evidence below.` : 'Select a place to explore its evidence.'}</p>
+      <section id="selected-change" aria-label="Selected change" className="selected-detail">
+        {selected ? <Detail entry={selected} sources={model.sources} /> : <div className="empty-detail"><p className="eyebrow">Start with somewhere you know</p><h2>Every possible change has a story.</h2><p>Choose a place from the list or map to explore its evidence, history and official participation routes.</p></div>}
+      </section>
+    </main>
+    <footer><strong>StreetFlux</strong><p>Independent, approximate representation. Not an official council service or a prediction of what will happen. Source claims retain their check dates; this page does not provide live status.</p><p>Viewing date: {formatDate(asOfDate)} · StreetFlux collects no comments.</p><a href="/THIRD_PARTY_NOTICES.txt">Software notices</a></footer>
+  </>;
+}
+
+function Detail({ entry, sources }: { entry: Entry; sources: Catalogue['sources'] }) {
+  const r = entry.record;
+  const used = new Set<string>();
+  function collect(value: unknown) {
+    if (!value || typeof value !== 'object') return;
+    for (const [key, child] of Object.entries(value)) {
+      if (key === 'sources' && Array.isArray(child)) child.forEach(id => used.add(id));
+      else collect(child);
+    }
+  }
+  collect(r); collect(entry.participation);
+  const cited = sources.filter(s => used.has(s.id));
+  const citations = (ids: string[]) => <span className="citations">{ids.map(id => <a key={id} href={`#source-${id}`}>[{sources.find(s => s.id === id)?.title ?? id}]</a>)}</span>;
+  const invitation = entry.participation;
+  return <>
+    <div className="detail-heading"><p className="eyebrow">The evidence behind this place</p><h2>{entry.name}</h2><p className="summary">{r.summary.text}</p>{citations(r.summary.sources)}</div>
+    <div className="detail-columns"><div>
+      <h3>What is known</h3>
+      <div className="fact"><h4>Delivery</h4><strong>{entry.deliveryLabel}</strong><p>{r.delivery.text}</p>{citations(r.delivery.sources)}</div>
+      <div className="fact"><h4>Timing</h4><strong>{entry.timingLabel}</strong>{entry.timingNotice && <p className="notice">{entry.timingNotice}</p>}<p>{r.timing?.text ?? 'No physical-change date is established in the checked material.'}</p>{r.timing && citations(r.timing.sources)}</div>
+      <div className="fact"><h4>Permission</h4><p>{r.permission.text}</p>{citations(r.permission.sources)}</div>
+      {r.applications.length > 0 && <p className="application-refs">{r.applications.map(a => `${a.authority}: ${a.reference}`).join(' · ')}</p>}
+      <h3>What is uncertain</h3>
+      <ul className="uncertainties">{r.uncertainty.map((claim, i) => <li key={i}>{claim.text}{citations(claim.sources)}</li>)}</ul>
+      <div className="geometry-explanation"><h4>{entry.geometryLabel}</h4>{r.geometry ? <><p>{r.geometry.limits}</p><p>{r.geometry.transformation}</p><p>Role: {r.geometry.role} · {r.geometry.inferred ? 'Inferred' : 'Source-provided'} · Checked {formatDate(r.geometry.checked)}</p><p>Source: {r.geometry.source}. Original CRS: {r.geometry.sourceCrs}; GeoJSON coordinates are longitude, latitude.</p></> : <p>No usable geometry is available. The evidence remains accessible here.</p>}</div>
+      <h3>History and earlier versions</h3>
+      <ol className="history">{r.history.map(event => <li key={event.id} id={`history-${event.id}`}><time>{formatDate(event.date)}</time><strong>{event.relationship}</strong><p>{event.text}</p>{event.follows && <a className="history-link" href={`#history-${event.follows}`}>Related earlier event: {formatDate(r.history.find(e => e.id === event.follows)?.date ?? null)}</a>}{citations(event.sources)}</li>)}</ol>
+    </div><aside className="participation" aria-labelledby="participation-title">
+      <p className="eyebrow">Participation</p><h3 id="participation-title">{invitation?.title ?? 'Official participation'}</h3>
+      {invitation && <><p><strong>{invitation.organiser}</strong> seeks:</p><p>{invitation.request}</p><p className="deadline">{invitation.deadlineLabel}</p>{invitation.deadline && !invitation.deadlineLabel.startsWith('Advertised deadline:') && <p>Originally advertised: {formatDate(invitation.deadline)}</p>}<p>Invitation checked: {formatDate(invitation.checked)}</p></>}
+      <p>{r.participationContext}</p>
+      {invitation && <><a className="primary-link" href={invitation.invitationUrl}>View council invitation</a><p>Form operation, questions, account requirements and submission availability remain unverified.</p>{invitation.responseUrl && <a href={invitation.responseUrl}>Council response platform — availability not checked</a>}{citations(invitation.sources)}</>}
+      {r.documentRoute && <p><a href={r.documentRoute.url}>{r.documentRoute.label}</a></p>}
+      <p className="participation-note">StreetFlux collects no comments. Absence of a verified route does not mean influence is impossible.</p>
+    </aside></div>
+    <section aria-labelledby="sources-title" className="evidence"><h3 id="sources-title">Sources and interpretation</h3><p>Source category: <strong>{r.category.original}</strong>. {r.category.interpretation} {citations(r.category.sources)}</p>
+      <ul>{cited.map(s => <li id={`source-${s.id}`} key={s.id}><a href={s.url}>{s.title}</a><p>{s.publisher} · Published/updated: {formatDate(s.published)} · Checked: {formatDate(s.checked)}</p><p>{s.locator}</p><p className="reuse">{s.reuse}</p></li>)}</ul>
+    </section><a href="#changes" className="back-link">Back to all changes ↑</a>
+  </>;
+}

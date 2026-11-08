@@ -30,7 +30,7 @@ StreetFlux helps residents explore development proposals, place history, and pos
 
 Current harness check: `python scripts/check_harness.py`.
 
-No application stack or application verification commands exist yet. When adding the first application slice, document and run its real install, dev, test, lint/type-check, and build commands in README.md. Add executable dependency rules once there are modules to constrain.
+The application uses React + TypeScript + Vite and Leaflet with local data. README.md records install, dev, unit/browser test, lint/dependency, type-check, data-validation and build commands. Keep these commands executable and run checks relevant to the change. Dependency rules are enforced by ESLint and `scripts/check-dependencies.mjs`.
 
 Before declaring a feature complete, run relevant checks and inspect changed UI in a browser where applicable. Report what ran, its outcome, and material gaps. Update the active plan with evidence; never call an unrun check passed. Harness validation does not establish product correctness.
 

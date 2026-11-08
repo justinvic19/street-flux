@@ -1,8 +1,12 @@
 # Architecture direction
 
-Status, 2026-11-01: feasibility/design checkpoint reviewed and committed by the user; architecture and technology recommendations prepared for review. No application stack is accepted or implemented. Detailed controls and timing recommendations remain proposals.
+Status, 2026-11-02: the user accepted React/TypeScript + Vite, Leaflet and checked local OSM geometry and authorised the first slice. Its interfaces are implemented for local inspection. Interactive filters and their remaining timing/status semantics are deferred. The dated comparison remains the record of alternatives, not deployment authority.
 
-Recommend one static React/TypeScript application built with Vite, Leaflet for a 2D map, local checked OSM reference/indicative GeoJSON and manually curated versioned evidence. No database, server, live council fetch, geocoder, scheduler or hosted tiles in the first slice. The [technology comparison](research/2026-11-01-technology-options.md) records alternatives, current documentation, licences, costs and hosting constraints. These are recommendations, not deployment authorisation.
+The first slice is one static React/TypeScript application built with Vite, Leaflet for a 2D map, local checked OSM reference/indicative GeoJSON and manually curated versioned evidence. No database, server, live council fetch, geocoder, scheduler or hosted tiles. The [technology comparison](research/2026-11-01-technology-options.md) records alternatives, dated documentation, licences, costs and hosting constraints. No deployment is authorised.
+
+Implementation map: `data/reading/curate.ts` supplies interpreted records to `src/catalogue/index.ts`; `src/exploration/index.ts` accepts validated data and an explicit date; `src/ui/Explorer.tsx` and `MapView.tsx` render it; `src/app` assembles data/configuration. The map loads separately so its failure leaves the list/evidence usable. `scripts/validate-data.ts` uses the same validator as the app and adds Reading-specific extract checks. ESLint and the TypeScript-resolved import check enforce dependencies; a deliberately forbidden import probe is documented in README.
+
+The schema currently accepts WGS84 longitude/latitude LineStrings and single-ring Polygons; unsupported geometries fail explicitly. Missing geometry is valid. Add geometry types only with an actual source need. Past seasonal targets receive an outcome-unverified notice after their entire stated year has passed; no seasonal day boundaries or filters were introduced. Browser tests and the source specification remain distinct evidence.
 
 Keep source-specific interpretation and map rendering outside the domain rules. Prefer a small interface that hides meaningful complexity over layers that simply forward calls.
 
@@ -35,7 +39,7 @@ The accepted three Reading cases are initial curated data, not special cases in 
 - UI code cannot reach directly into scraper implementations.
 - Source adapters cannot depend on one another.
 
-Choose an appropriate executable dependency check with the stack. These rules are currently documented, not automatically enforced.
+These rules are now enforced for the implemented modules by lint/dependency checks.
 
 ## Design review
 
@@ -43,7 +47,7 @@ What does a caller need to know? What complexity is hidden? Where will source ch
 
 ## Proposed modules and interfaces
 
-Small modules within one application are sufficient; no separate packages or services. Depth comes from hiding evidence/date/geometry complexity behind an understandable interface, not forwarding objects through layers. The names below are prospective interfaces, not code to create during planning.
+Small modules within one application are sufficient; no separate packages or services. Depth comes from hiding evidence/date/geometry complexity behind an understandable interface, not forwarding objects through layers. These interfaces guided the first implementation; the implementation map above records their concrete locations.
 
 ```mermaid
 flowchart LR

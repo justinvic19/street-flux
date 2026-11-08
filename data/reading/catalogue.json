@@ -1,0 +1,80 @@
+{
+  "version": 1,
+  "locations": [{ "id": "reading", "name": "Reading", "coverage": "A curated selection in Reading town centre. Coverage is incomplete: an unmarked place does not mean no change is planned.", "timeZone": "Europe/London" }],
+  "sources": [
+    { "id": "rbc:S1", "title": "Draft Delivery Plan", "publisher": "Reading Borough Council", "url": "https://democracy.reading.gov.uk/mgConvert2PDF.aspx?ID=39924", "locator": "pp.14–18; Friar Street column p.18. June 2026 committee attachment; independent publication date unknown.", "published": null, "checked": "2026-11-01", "reuse": "Linked source only; original factual summary. Document redistribution not cleared." },
+    { "id": "rbc:S2", "title": "Broad Street Mall officer report", "publisher": "Reading Borough Council", "url": "https://democracy.reading.gov.uk/documents/s35462/ABB-24-0173-Broad%20Street%20Mall%20-%20APPENDIX%201.pdf", "locator": "pp.12–14, sections 2–3", "published": "2025-04-02", "checked": "2026-11-01", "reuse": "Linked source only; original factual summary. Document redistribution not cleared." },
+    { "id": "rbc:S3", "title": "Broad Street Mall committee minutes", "publisher": "Reading Borough Council", "url": "https://democracy.reading.gov.uk/mgAi.aspx?ID=16933", "locator": "8 October 2025 meeting, item 25, minutes/resolution; records 30 April resolution", "published": null, "checked": "2026-11-01", "reuse": "Linked source only; original factual summary." },
+    { "id": "rbc:S4", "title": "Housing hearing statement", "publisher": "Reading Borough Council", "url": "https://images.reading.gov.uk/2026/01/EX046-RBC-Hearing-Statement-Matter-3.pdf", "locator": "January 2026; printed p.8, section 3.2.18", "published": "2026-01", "checked": "2026-11-01", "reuse": "Linked source only; original factual summary." },
+    { "id": "rbc:S5", "title": "Theatre roof and walkway construction update", "publisher": "Reading Borough Council", "url": "https://www.reading.gov.uk/news/walkway-to-studio-theatre-and-the-hexagon-in-place/", "locator": "Updated 7 October 2026; construction and closing paragraphs. Direct text retrieval checked.", "published": "2026-10-07", "checked": "2026-11-01", "reuse": "Linked source only; original factual summary. No article images reproduced." },
+    { "id": "rbc:S6", "title": "Hexagon variation officer report", "publisher": "Reading Borough Council", "url": "https://democracy.reading.gov.uk/documents/s33887/ABB%20-%20241392%20Hexagon.pdf", "locator": "p.1, sections 1–3; appended original report pp.15–17", "published": "2025-01-08", "checked": "2026-11-01", "reuse": "Linked source only; original factual summary. No drawings reproduced." },
+    { "id": "rbc:S7", "title": "Hexagon variation committee minutes", "publisher": "Reading Borough Council", "url": "https://reading.moderngov.co.uk/mgAi.aspx?ID=15081", "locator": "8 January 2025 meeting, item 68, resolutions 1–2", "published": null, "checked": "2026-11-01", "reuse": "Linked source only; original factual summary." },
+    { "id": "rbc:S7-project", "title": "Council Hexagon project page", "publisher": "Reading Borough Council", "url": "https://www.reading.gov.uk/leisure/revitalising-the-hexagon-and-central-library/hexagon/", "locator": "Revised proposals; updated 27 January 2025", "published": "2025-01-27", "checked": "2026-11-01", "reuse": "Linked source only; original factual summary." },
+    { "id": "rbc:S8", "title": "Council Town Centre Vision invitation", "publisher": "Reading Borough Council", "url": "https://www.reading.gov.uk/news/your-vision-of-reading-town-centre-in-2040/", "locator": "Consultation paragraphs and outbound Go Vocal link. Invitation readable; destination returned only a JavaScript shell.", "published": "2026-10-19", "checked": "2026-11-01", "reuse": "Linked source only; original factual summary." },
+    { "id": "rbc:S9", "title": "Council planning register and search conditions", "publisher": "Reading Borough Council", "url": "https://www.reading.gov.uk/planning-and-building-control/planning-applications/search-planning-applications/", "locator": "Conditions updated 30 October 2025. Register extraction returned Loading/CSS Error; later notices not established.", "published": "2025-10-30", "checked": "2026-11-01", "reuse": "Linked source only; register access does not grant redistribution of submitted documents." }
+  ],
+  "participation": [{
+    "id": "rbc:vision-2026",
+    "title": "Have your say about town-centre priorities",
+    "organiser": "Reading Borough Council",
+    "request": "Priorities and ideas for the town centre, including public space, travel, homes and cultural provision.",
+    "deadline": "2026-11-30", "checked": "2026-11-01", "availability": "unverified",
+    "invitationUrl": "https://www.reading.gov.uk/news/your-vision-of-reading-town-centre-in-2040/",
+    "responseUrl": "https://reading.govocal.com/en-GB/projects/town-centre-vision-consultation",
+    "sources": ["rbc:S8"]
+  }],
+  "records": [
+    {
+      "id": "reading-friar-street", "siteId": "reading:friar-street", "locationId": "reading", "name": "Friar Street enhancements", "kind": "initiative", "applications": [],
+      "summary": { "text": "The council is investigating changes to Friar Street, including possible partial pedestrianisation, bus access and delivery arrangements. The design and physical-change timing are not established in the checked material.", "sources": ["rbc:S1"] },
+      "permission": { "text": "No scheme-specific permission verified. This is not a refusal or a claim that a particular consent is required.", "eventDate": null, "sources": ["rbc:S1"] },
+      "delivery": { "state": "unverified", "text": "Investigation, feasibility and traffic modelling proposed; construction unverified.", "eventDate": null, "sources": ["rbc:S1"] },
+      "timing": null,
+      "category": { "original": "Pipeline", "interpretation": "Reading curation: early planning initiative; this category does not establish permission or delivery.", "sources": ["rbc:S1"] },
+      "uncertainty": [{ "text": "No settled road layout, scheme endpoints, closure or removal of all buses is established. The Vision 2040 title and consultation deadline are not physical-change dates.", "sources": ["rbc:S1", "rbc:S8"] }],
+      "history": [{ "id": "friar:2026-investigation", "date": "2026-06", "text": "The draft Delivery Plan records investigation of Friar Street enhancements. This is the retained initiative version; no earlier scheme is asserted.", "sources": ["rbc:S1"], "follows": null, "relationship": "initial observation" }],
+      "participationId": "rbc:vision-2026", "participationContext": "Use Friar Street as context for town-centre priorities. No current scheme-specific participation route has been verified.",
+      "geometry": null
+    },
+    {
+      "id": "reading-broad-street-mall", "siteId": "reading:broad-street-mall", "locationId": "reading", "name": "Broad Street Mall", "kind": "proposal", "applications": [{ "authority": "Reading Borough Council", "reference": "PL/24/0173" }],
+      "summary": { "text": "A residential-led redevelopment is proposed for the southern part of Broad Street Mall and nearby public space. Partial demolition is described; the existing shopping centre is not wholly replaced. The committee resolved to grant permission subject to a legal agreement. Current issued permission and construction position are unverified.", "sources": ["rbc:S2", "rbc:S3", "rbc:S4"] },
+      "permission": { "text": "Conditional resolution on 30 April 2025, subject to a satisfactory section 106 agreement, documented again in October 2025 and January 2026. Current issued permission unverified; this is not an issued decision notice or a claim that an agreement is still awaited today.", "eventDate": "2025-04-30", "sources": ["rbc:S3", "rbc:S4", "rbc:S9"] },
+      "delivery": { "state": "unverified", "text": "No physical start, completion or delivery progress verified in the checked material.", "eventDate": null, "sources": ["rbc:S2", "rbc:S4", "rbc:S9"] },
+      "timing": null,
+      "category": { "original": "Planned", "interpretation": "Reading curation: documented proposal. This source category does not establish current permission or construction.", "sources": ["rbc:S1"] },
+      "uncertainty": [
+        { "text": "Unresolved affordable-housing conflict: the draft Delivery Plan states 12.5%; the officer report states 10.1%. Neither is selected as current fact without amendment evidence.", "sources": ["rbc:S1", "rbc:S2"] },
+        { "text": "Live register access was unsuccessful. This does not prove that no later decision exists. Ground and basement extents differ; the approximate map area is not a demolition extent.", "sources": ["rbc:S2", "rbc:S9"] }
+      ],
+      "history": [
+        { "id": "mall:182137-granted", "date": "2021-12-06", "text": "Earlier application 182137: permission granted.", "sources": ["rbc:S2"], "follows": null, "relationship": "earlier proposal" },
+        { "id": "mall:182137-lapsed", "date": "2024-12-06", "text": "Earlier permission 182137 lapsed. It is not the current proposal.", "sources": ["rbc:S2"], "follows": "mall:182137-granted", "relationship": "lapsed permission" },
+        { "id": "mall:enabling-withdrawn", "date": "2025-03-21", "text": "Separate enabling application PL/24/0174 withdrawn after changes to the main application; distinct from the earlier lapsed permission.", "sources": ["rbc:S2"], "follows": null, "relationship": "separate enabling application" },
+        { "id": "mall:conditional-resolution", "date": "2025-04-30", "text": "PL/24/0173: committee resolution to grant subject to a satisfactory section 106 agreement.", "sources": ["rbc:S3"], "follows": null, "relationship": "current proposal resolution" },
+        { "id": "mall:access-amendment", "date": "2025-10-08", "text": "October committee material records an amendment concerning an access option.", "sources": ["rbc:S3"], "follows": "mall:conditional-resolution", "relationship": "amendment" },
+        { "id": "mall:hearing-observation", "date": "2026-01", "text": "Housing hearing statement still describes a resolution subject to section 106. Retained as a dated position, not proof of current status.", "sources": ["rbc:S4"], "follows": "mall:access-amendment", "relationship": "later observation" }
+      ],
+      "participationId": "rbc:vision-2026", "participationContext": "The Vision invitation concerns town-centre priorities. No current application-comment window has been verified. Check the council register for documents using PL/24/0173; this is not a verified route to comment now.",
+      "documentRoute": { "url": "https://www.reading.gov.uk/planning-and-building-control/planning-applications/search-planning-applications/", "label": "Check council planning documents — PL/24/0173", "sources": ["rbc:S9"] },
+      "geometry": null
+    },
+    {
+      "id": "reading-hexagon-studio", "siteId": "reading:hexagon", "locationId": "reading", "name": "Hexagon Studio Theatre", "kind": "proposal", "applications": [{ "authority": "Reading Borough Council", "reference": "240063" }, { "authority": "Reading Borough Council", "reference": "241392" }],
+      "summary": { "text": "A new studio is being added beside the existing Hexagon. The council reported the roof and connecting walkway in place on 7 October 2026. Its opening target is spring 2027.", "sources": ["rbc:S5"] },
+      "permission": { "text": "Original permission recorded for 24 April 2024; revised design authorised by committee on 8 January 2025, with officers empowered to finalise conditions for issue. Issued variation notice and current conditions not checked.", "eventDate": "2025-01-08", "sources": ["rbc:S6", "rbc:S7"] },
+      "delivery": { "state": "work-reported", "text": "Roof and connecting walkway reported in place. This is dated physical-progress evidence, not a live construction or completion claim.", "eventDate": "2026-10-07", "sources": ["rbc:S5"] },
+      "timing": { "label": "Opening target: spring 2027", "kind": "target", "year": 2027, "text": "Opening to use is a target. Completion date and exact opening day are unknown; public access to the walkway is not established.", "sources": ["rbc:S5"] },
+      "category": { "original": "COMMITED", "interpretation": "Source spelling retained. Stronger map fill comes from the separate October 2026 physical-progress report, not this source category.", "sources": ["rbc:S1"] },
+      "uncertainty": [{ "text": "No verified current extension footprint or walkway alignment. The issued variation notice remains unchecked. Removed upper-floor facilities are part of the earlier design, not the revised scheme; historic backstage demolition is not a future site-wide demolition warning.", "sources": ["rbc:S5", "rbc:S6", "rbc:S7"] }],
+      "history": [
+        { "id": "hexagon:original", "date": "2024-04-24", "text": "Original design: permission 240063 recorded in the later officer report.", "sources": ["rbc:S6"], "follows": null, "relationship": "original design" },
+        { "id": "hexagon:revision", "date": "2025-01-08", "text": "Revised design removes the third floor. The council project page explains the cost-led revision; earlier upper-floor facilities should not be shown as current.", "sources": ["rbc:S6", "rbc:S7-project"], "follows": "hexagon:original", "relationship": "revises earlier design" },
+        { "id": "hexagon:authorisation", "date": "2025-01-08", "text": "Committee authorised the revised design subject to conditions; issued variation notice not inspected.", "sources": ["rbc:S7"], "follows": "hexagon:revision", "relationship": "committee authorisation" },
+        { "id": "hexagon:construction", "date": "2026-10-07", "text": "Council reports roof and connecting walkway in place, with opening expected spring 2027.", "sources": ["rbc:S5"], "follows": "hexagon:authorisation", "relationship": "physical-progress observation" }
+      ],
+      "participationId": "rbc:vision-2026", "participationContext": "No current scheme-specific route verified. The broader Vision invitation may inform cultural priorities; it does not reopen the theatre permission.",
+      "geometry": null
+    }
+  ]
+}

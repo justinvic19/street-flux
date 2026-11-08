@@ -1,0 +1,42 @@
+import { expect, test } from 'vitest';
+import { validateCatalogue } from '../src/catalogue';
+import { syntheticCatalogue } from './fixtures/synthetic';
+import type { Catalogue } from '../src/catalogue';
+
+test('synthetic: unknown delivery and missing geometry remain publishable, with distinct source and event dates', () => {
+  const result = validateCatalogue(syntheticCatalogue());
+  expect(result).toMatchObject({ success: true, catalogue: {
+    records: [{ delivery: { state: 'unverified', eventDate: null }, geometry: null }],
+    sources: [{ published: '2025-01-08', checked: '2026-11-01' }],
+  } });
+});
+
+test('synthetic: invalid shapes, duplicate identity, unknown location and undated delivery reports block publication', () => {
+  const input = syntheticCatalogue() as Catalogue;
+  input.records.push(structuredClone(input.records[0]));
+  input.records[0].locationId = 'missing';
+  input.records[0].delivery.state = 'work-reported';
+  input.records[0].geometry = {
+    shape: { type: 'Polygon', coordinates: [[[0, 0], [2, 2], [0, 2], [2, 0], [0, 0]]] },
+    role: 'approximate location', inferred: true, label: 'Approximate area', source: 'Synthetic',
+    sourceCrs: 'WGS84 geographic degrees', transformation: 'Synthetic bow-tie', checked: '2026-11-01', limits: 'Synthetic only',
+  };
+  const result = validateCatalogue(input);
+  expect(result).toMatchObject({ success: false, errors: expect.arrayContaining([
+    expect.objectContaining({ path: 'records.1.id' }),
+    expect.objectContaining({ path: 'records.0.locationId' }),
+    expect.objectContaining({ path: 'records.0.delivery.eventDate' }),
+    expect.objectContaining({ path: 'records.0.geometry.shape' }),
+  ]) });
+});
+
+test('synthetic: publication rejects dangling evidence and history references rather than silently dropping provenance', () => {
+  const input = syntheticCatalogue();
+  input.records[0].summary.sources = ['missing:source'];
+  input.records[0].history[0].follows = 'missing:revision' as never;
+  const result = validateCatalogue(input);
+  expect(result).toMatchObject({ success: false, errors: expect.arrayContaining([
+    { path: 'records.0.summary.sources', message: 'Unknown source: missing:source' },
+    { path: 'records.0.history.0.follows', message: 'Unknown history event: missing:revision' },
+  ]) });
+});
