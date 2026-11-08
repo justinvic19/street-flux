@@ -26,7 +26,13 @@ Only `tdd/SKILL.md` differs from the fetched skill files:
 
 The rest of the selected skills retain upstream wording. References to a "Skill tool" mean loading the named installed skill through the available Codex mechanism, or reading its SKILL.md when no dedicated loader exists. Bash debugging helpers are optional examples; use PowerShell or Python equivalents on Windows when appropriate.
 
-The broader upstream setup, ticket-publishing, implementation orchestration, and review packs are not installed. Initial work tracking is local Markdown in `docs/plans/`; the glossary is at the repository root and ADRs belong in `docs/adr/` when a real decision warrants one. No issue-tracker credentials or labels are needed for this selection.
+The broader upstream setup, ticket-publishing, implementation orchestration, and review packs are not installed. Work tracking is local Markdown in `docs/plans/`; the glossary is at the repository root and ADRs belong in `docs/adr/` when a real decision warrants one. No issue-tracker credentials or labels are needed for this selection.
+
+## Project-owned orchestration
+
+[AGENTS.md](../AGENTS.md) and the [working loop](workflow.md#working-loop) define bounded implementer tasks, independent task reviews, fix/recheck cycles and a final whole-slice review, followed by human inspection. The coordinator invokes available subagent tools and records actual execution in the active plan. This is an instruction-driven workflow, not a Python scheduler or a background service. The Python script below validates documentation and skill integrity only.
+
+The [2026-11-08 workflow proposal](plans/0002-harness-workflow.md) records the researched Superpowers, HumanLayer and harness-engineering influences and StreetFlux-specific choices. Superpowers is not installed; its automatic continuation, commit and branch-finishing instructions do not apply. Existing vendored skill files and their integrity manifest are unchanged. Use the [short feature-plan template](plans/TEMPLATE.md) for new substantial work, with linked research and concise execution evidence.
 
 ## Updating
 
@@ -36,4 +42,4 @@ Run `python scripts/check_harness.py` after edits. A hash mismatch is a reminder
 
 ## What is verified now
 
-The harness checker validates local document links, skill entrypoints, and hashes for the installed files. It does not evaluate agent behaviour, validate real planning data, or test an application. Once the first slice exists, add build, type, behaviour, UI, and dependency checks appropriate to the chosen stack.
+The harness checker validates local document links, skill entrypoints, and hashes for the installed files. It does not evaluate agent behaviour, validate real planning data, or test the application. Its final message about application verification predates the first slice; use [README](../README.md) for the actual application commands and [the active application plan](plans/0001-first-development.md) for recorded results and gaps. Python was unavailable in the implementation environment; the plan distinguishes supplementary Node checks from running the Python script. No process change establishes that future agents followed it: their task/review evidence must be recorded when they actually run.

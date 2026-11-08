@@ -2,6 +2,8 @@
 
 Status (2026-11-02): first working slice implemented and verified for local user inspection. The user accepted React + TypeScript + Vite, Leaflet and checked local OSM reference geometry. Stop here; filters, services, deployment, commits and pushes have not begun. The committed checkpoints and pre-existing uncommitted workflow/stage audit are retained and advanced below.
 
+Workflow follow-up (2026-11-08): the [process proposal](0002-harness-workflow.md) adds smaller human review plans and explicit subagent review/refactoring loops for future work. This first slice's existing evidence and stage/skill audit remain intact; no independent code review has been performed retrospectively and no further application slice is started.
+
 ### Implementation checkpoint (2026-11-02)
 
 - Accepted scope: all three cases via map and accessible list, evidence/history, source-stated timing, uncertainty, contextual official participation and visible approximate geometry/incomplete coverage. Interactive time/status filters are deferred to a separate slice. No services, deployment, commits or pushes.
