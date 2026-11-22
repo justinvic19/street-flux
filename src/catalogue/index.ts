@@ -14,6 +14,7 @@ const rawShapeSchema = z.discriminatedUnion('type', [
 ]);
 export const shapeSchema = rawShapeSchema.superRefine((shape, ctx) => {
   const points = shape.type === 'Polygon' ? shape.coordinates[0] : shape.coordinates;
+  if (!points?.length) return; // The base schema already reports missing or empty coordinates.
   const distinct = new Set(points.map(p => p.join(',')));
   if (distinct.size < (shape.type === 'Polygon' ? 3 : 2)) ctx.addIssue({ code: 'custom', message: 'Degenerate geometry' });
   if (shape.type === 'Polygon') {

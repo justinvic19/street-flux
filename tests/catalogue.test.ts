@@ -1,7 +1,17 @@
 import { expect, test } from 'vitest';
-import { validateCatalogue } from '../src/catalogue';
+import { shapeSchema, validateCatalogue } from '../src/catalogue';
 import { syntheticCatalogue } from './fixtures/synthetic';
 import type { Catalogue } from '../src/catalogue';
+
+test.each([
+  { name: 'missing ring', coordinates: [], path: ['coordinates'] },
+  { name: 'empty ring', coordinates: [[]], path: ['coordinates', 0] },
+])('synthetic: polygon with $name returns structured validation errors', ({ coordinates, path }) => {
+  const result = shapeSchema.safeParse({ type: 'Polygon', coordinates });
+  expect(result).toMatchObject({ success: false, error: { issues: expect.arrayContaining([
+    expect.objectContaining({ code: 'too_small', path }),
+  ]) } });
+});
 
 test('synthetic: unknown delivery and missing geometry remain publishable, with distinct source and event dates', () => {
   const result = validateCatalogue(syntheticCatalogue());

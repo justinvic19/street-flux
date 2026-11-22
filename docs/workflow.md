@@ -14,7 +14,7 @@ Make routine, reversible process choices without seeking permission to skip a st
 
 Workflow update (2026-11-08): a [concise process proposal](plans/0002-harness-workflow.md) is being reviewed. It adapts task-level subagent reviews to StreetFlux's existing stop-after-slice rule. The user's preferred checkpoint granularity remains under discussion. This documentation work does not start another application slice or retrospectively establish independent review of the first slice.
 
-As of 2026-11-02: **first authorised working slice implemented and locally verified (stages 6–10); stopped for user inspection and manual commit.**
+As of 2026-11-08: **first authorised working slice implemented and inspected by the user; independent review and scoped fixes now authorised and in progress.** Feedback about fuller street-map context, Reading-specific coverage and clearer document-to-geometry provenance remains recorded for later planning. The active plan records review findings, test evidence and fixes. The application and workflow were committed locally at the user's explicit request before that inspection; this review round must stop for inspection without commits or pushes.
 
 - Project foundations and initial research are recorded.
 - The first resident experience has an agreed outcome and main scope decisions; resident demand has not been validated.
@@ -24,7 +24,7 @@ As of 2026-11-02: **first authorised working slice implemented and locally verif
 - The user confirmed committing the architecture/technology and first-slice planning documents. The proposed first slice covers all three cases through map/list, evidence/history and participation; interactive filters follow after remaining semantics are agreed. Committing the recommendations does not turn every proposed detail into an accepted rule.
 - The user has now accepted React + TypeScript + Vite, Leaflet and checked local OSM geometry, and authorised the three-case first slice. Interactive time/status filters follow in a separate slice; the earlier planning-only constraint has ended for this slice.
 - The first slice is implemented: three-case map/list, evidence/history/timing/uncertainty, approximate geometry and participation. Verification and remaining evidence/accessibility gaps are in the active plan. Python remains unavailable; supplementary checks do not replace its execution.
-- Next: user inspection. Do not begin filters or provision/deploy services. No commits or pushes performed; the user commits manually.
+- Next: complete verification and independent recheck of confirmed defects within the existing slice, then stop for user inspection. Do not start the geometry-provenance slice, filters, new services or deployment. The user's one-off request for the two existing local commits does not change the default manual-commit rule.
 - Active tracker: [First resident experience plan](plans/0001-first-development.md).
 - Confirmed and prospective skill use is recorded in the plan's [stage and skill audit](plans/0001-first-development.md#stage-and-skill-audit-2026-11-02). Skills are selected for the task, not required mechanically at every stage.
 

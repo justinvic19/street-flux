@@ -20,11 +20,17 @@ test('320px reflow and 200% text leave the complete list, history and participat
   await page.setViewportSize({ width: 320, height: 800 });
   await page.goto('/');
   await page.getByRole('button', { name: 'Hexagon Studio Theatre', exact: true }).click();
-  await page.addStyleTag({ content: 'html { font-size: 200%; }' });
+  await page.addStyleTag({ content: ':root { font-size: 200%; }' });
+  await expect(page.locator('html')).toHaveCSS('font-size', '32px');
+  for (const name of ['Friar Street enhancements', 'Broad Street Mall', 'Hexagon Studio Theatre']) {
+    await expect(page.getByRole('button', { name, exact: true })).toBeVisible();
+  }
+  await page.getByRole('button', { name: 'Zoom to selected location', exact: true }).click();
+  await page.getByRole('button', { name: 'Show all locations', exact: true }).click();
   await expect(page.getByRole('heading', { name: 'History and earlier versions' })).toBeVisible();
   await expect(page.getByRole('link', { name: 'View council invitation', exact: true })).toBeVisible();
-  expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
   await page.screenshot({ path: 'test-results/narrow-200.png', fullPage: true });
+  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(320);
 });
 
 test('unavailable map leaves list selection, evidence and official links usable', async ({ page }) => {

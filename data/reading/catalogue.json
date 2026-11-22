@@ -61,7 +61,7 @@
     },
     {
       "id": "reading-hexagon-studio", "siteId": "reading:hexagon", "locationId": "reading", "name": "Hexagon Studio Theatre", "kind": "proposal", "applications": [{ "authority": "Reading Borough Council", "reference": "240063" }, { "authority": "Reading Borough Council", "reference": "241392" }],
-      "summary": { "text": "A new studio is being added beside the existing Hexagon. The council reported the roof and connecting walkway in place on 7 October 2026. Its opening target is spring 2027.", "sources": ["rbc:S5"] },
+      "summary": { "text": "On 7 October 2026, the council reported the roof and connecting walkway in place for a new studio beside the existing Hexagon. That report gave an opening target of spring 2027.", "sources": ["rbc:S5"] },
       "permission": { "text": "Original permission recorded for 24 April 2024; revised design authorised by committee on 8 January 2025, with officers empowered to finalise conditions for issue. Issued variation notice and current conditions not checked.", "eventDate": "2025-01-08", "sources": ["rbc:S6", "rbc:S7"] },
       "delivery": { "state": "work-reported", "text": "Roof and connecting walkway reported in place. This is dated physical-progress evidence, not a live construction or completion claim.", "eventDate": "2026-10-07", "sources": ["rbc:S5"] },
       "timing": { "label": "Opening target: spring 2027", "kind": "target", "year": 2027, "text": "Opening to use is a target. Completion date and exact opening day are unknown; public access to the walkway is not established.", "sources": ["rbc:S5"] },
