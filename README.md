@@ -42,23 +42,24 @@ Date-sensitive browser expectations are fixed at 1 November 2026. Later dates an
 - `src/catalogue` validates data; `src/exploration` produces deterministic dated presentation; `src/ui` renders it; `src/app` supplies Reading data/configuration. Only `MapView.tsx` imports Leaflet.
 - The canonical [reference](docs/design/reading-reference.geojson) and [indicative geometry](docs/design/reading-indicative-geometry.geojson) are downloadable unchanged from the app, retaining OSM/ODbL attribution and object/node provenance. No council documents/images are bundled.
 - [Runtime software notices](public/THIRD_PARTY_NOTICES.txt) remain separate from geometry attribution and source reuse conditions.
-- Mall issued permission/delivery, theatre issued variation, response-form operation, precise geometry and resident usefulness remain unresolved. The [active plan](docs/plans/0001-first-development.md) records verification and gaps.
+- Mall issued permission/delivery, theatre issued variation, response-form operation, precise geometry and resident usefulness remain unresolved. The [first-slice record](docs/plans/0001-first-development.md) records verification and gaps.
 
 ## Start here
 
 - [Project brief](docs/product.md): working scope and open questions.
 - [Development instructions](AGENTS.md): how Codex should work here.
-- [Development workflow](docs/workflow.md): stages, current position and the review loop.
+- [Development workflow](docs/workflow.md): upstream skill route, current setup scope and project constraints.
 - [Domain glossary](GLOSSARY.md): shared terminology.
 - [Architecture](docs/architecture.md) and [data contract](docs/data-contract.md).
 - [Technology comparison](docs/research/2026-11-01-technology-options.md): recommended stack, renderer/data options, licences, costs and hosting constraints.
-- [First feature plan](docs/plans/0001-first-development.md): accepted slice, implementation and verification.
-- [Skill provenance and workflow](docs/harness.md): installed skills, local adaptations, and updates.
+- [First feature plan](docs/plans/0001-first-development.md): historical accepted slice, implementation and verification; not fresh implementation authorisation.
+- [Harness notes](docs/harness.md): plugin provenance, setup, retired vendored skills and verification limits.
+- [Migration record](docs/plans/0003-matt-pocock-migration.md): Phase 0–4 progress, evidence and outstanding prerequisites.
 
-The skills live in `.agents/skills/` and apply selectively. Implementation proceeds one agreed slice at a time, stopping for inspection; the user commits manually.
+The official Matt Pocock Codex plugin supplies the skills. New specs and tickets use the configured GitHub Issues tracker and upstream `/to-spec`, `/to-tickets`, `/implement` or `/implement-spec` workflow. Local commits are allowed for authorised upstream implementation on experiment branches. Human inspection and explicit approval are required before merging into `main`; pushes and deployment also require explicit approval.
 
-For a defect, ask to use `diagnosing-bugs`. Once application code exists, explicitly request `improve-codebase-architecture` for an architecture survey.
+Current authorisation covers harness setup through Phase 4 only. Existing feature plans and the [legacy workflow](docs/workflow-legacy-2026-11-22.md) remain historical evidence. Use relevant plugin skills selectively; setup does not start another feature or an implementation benchmark.
 
 ## Verification
 
-Run `python scripts/check_harness.py` to check local documentation links, skill entrypoints and installed skill integrity. This checks the harness only. This environment has neither `python` nor `py`; the active plan distinguishes that blocked command from supplementary link/integrity and application checks.
+Run `python scripts/check_harness.py` to check local file links in authored repository Markdown. It does not validate heading anchors, plugin installation/discovery/execution, or the application. Vendored skill hash checks are retired. This environment has neither `python` nor `py`; the migration record distinguishes the unrun Python command from supplementary link checks and application results.

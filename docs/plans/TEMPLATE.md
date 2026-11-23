@@ -1,3 +1,5 @@
+> Retired template, 2026-11-22. Preserved for interpreting historical plans; the roles, tracking and manual-commit instructions below are not active requirements. New work uses upstream `/to-spec` and `/to-tickets` with GitHub Issues. See [the current workflow](../workflow.md). Do not create a parallel plan from this template for new upstream work.
+
 # <One working outcome>
 
 Status/date: draft / accepted / implementing / reviewing / awaiting human inspection.

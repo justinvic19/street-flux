@@ -1,4 +1,7 @@
 {
+  "status": "retired-historical-vendored-skills",
+  "retiredOn": "2026-11-22",
+  "note": "Historical hashes only. Not consumed by check_harness.py and not a manifest or integrity check for the installed Codex plugin.",
   "repository": "https://github.com/mattpocock/skills",
   "revision": "4ae2317ddb22b046e26455e4f9c9b3aaaf62212d",
   "installedOn": "2026-11-01",
