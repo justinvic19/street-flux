@@ -58,7 +58,7 @@ Date-sensitive browser expectations are fixed at 1 November 2026. Later dates an
 
 The official Matt Pocock Codex plugin supplies the skills. New specs and tickets use the configured GitHub Issues tracker and upstream `/to-spec`, `/to-tickets`, `/implement` or `/implement-spec` workflow. Local commits are allowed for authorised upstream implementation on experiment branches. Human inspection and explicit approval are required before merging into `main`; pushes and deployment also require explicit approval.
 
-Current authorisation covers harness setup through Phase 4 only. Existing feature plans and the [legacy workflow](docs/workflow-legacy-2026-11-22.md) remain historical evidence. Use relevant plugin skills selectively; setup does not start another feature or an implementation benchmark.
+Harness setup through Phase 4 is committed. The user accepted the [first local pilot slice](docs/plans/0001-first-development.md) on 25 November 2026 after technical close-out, retaining its documented limitations. Next is discussion of the next bounded outcome; no next feature implementation, benchmark or deployment is authorised. The [legacy workflow](docs/workflow-legacy-2026-11-22.md) remains historical evidence; use relevant plugin skills selectively.
 
 ## Verification
 

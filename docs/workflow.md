@@ -4,7 +4,9 @@ StreetFlux uses the official Matt Pocock Codex plugin's workflow. [AGENTS.md](..
 
 ## Current position
 
-The user authorised the [migration runbook](../.agents/StreetFlux-Matt-Pocock-Harness-Migration-and-Hybrid-Model-Runbook.md) through Phase 4 and chose GitHub Issues. The [migration record](plans/0003-matt-pocock-migration.md) records evidence, incomplete prerequisites and next actions. This is harness setup only: it does not authorise a new product feature, a real implementation benchmark, local/hybrid model experiments, pushes or deployment.
+As of 2026-11-25, the user accepted the first local pilot slice after technical close-out. The [first-slice record](plans/0001-first-development.md) records the completed Standards/Spec reviews, resolved defects, passing checks and retained pilot limitations. Its delivery loop is closed; the next step is discussing a new bounded outcome using existing product context and feedback. No new feature implementation or deployment has started.
+
+The [migration runbook](../.agents/StreetFlux-Matt-Pocock-Harness-Migration-and-Hybrid-Model-Runbook.md) setup through Phase 4 is committed in `57fee17`; GitHub Issues is configured. The [migration record](plans/0003-matt-pocock-migration.md) preserves setup evidence and runtime limitations. The subsequent application close-out is separate from the migration and does not authorise a real implementation benchmark or local/hybrid model experiments.
 
 The first Reading map/list slice already exists. Its [plan](plans/0001-first-development.md), [design checkpoint](design/2026-11-01-three-case-specification.md) and [technology research](research/2026-11-01-technology-options.md) retain decisions and evidence. Their dated progress and authorisation statements do not resume that work. Filters, further geometry work, resident validation and unresolved source questions require their own current scope decision.
 
@@ -27,7 +29,7 @@ The setup skill writes configuration under `docs/agents/`; [harness notes](harne
 
 GitHub Issues is the new spec/ticket tracker. Keep progress, verification, unresolved findings and next actions with that work instead of duplicating it in mandatory local feature plans. Use repository research, glossary and ADR files as context pointers. Existing plans remain useful evidence; the migration record is a bounded setup record, not a new parallel tracking framework.
 
-Upstream local commits and integration-branch merges can proceed within authorised experiment work. Preserve pre-existing work and use separate worktrees for concurrent writers. Human inspection and explicit approval are required before merging into `main`; pushes, direct changes to `main` and deployment also require explicit approval. Current setup authorisation ends at Phase 4.
+Upstream local commits and integration-branch merges can proceed within authorised experiment work. Preserve pre-existing work and use separate worktrees for concurrent writers. Human inspection and explicit approval are required before merging into `main`; pushes, direct changes to `main` and deployment also require explicit approval. Migration authorisation ended at Phase 4; the subsequent first-slice close-out ends at human inspection, not another feature.
 
 ## Evidence, design and verification
 

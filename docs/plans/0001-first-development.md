@@ -1,6 +1,58 @@
 # First resident experience: discover and understand possible change
 
-Current status (2026-11-08): the user inspected the first slice and reports that it generally looks good, with follow-up concerns about street-map context, Reading town-centre specificity and the document basis for inferred geometry. The user subsequently authorised independent review and fixes within the existing slice; this work is in progress below. No geometry-provenance slice, new features or commits are authorised. Local commits `6d0501e` and `c5c9fef` predate this review; nothing pushed.
+Current status (2026-11-25): first local pilot slice accepted by the user after technical close-out. Whole-slice Standards and Spec reviews found no actionable findings; the three earlier fixes are confirmed and relevant application checks pass. No additional application change was needed. Acceptance retains the explicit pilot limitations below; it does not establish public-release readiness, resident validation or accessibility conformance. Filters, fuller basemap, geometry-provenance enhancement, new coverage and deployment remain outside this slice.
+
+### Close-out review (2026-11-23 to 2026-11-25)
+
+- Starting checkout: clean `experiment/matt-pocock-harness` at `57fee17`; the user's `eebb52e` commit contains the three earlier fixes. Harness migration is complete and is not evidence of application acceptance.
+- Review fixed point: `470d7975333acd225b7c1b993955fb44ae996688`, immediately before the first application commit. `git diff 470d797...HEAD` covers the complete implemented slice and fixes. Product review excludes the separately accepted harness migration as feature scope.
+- Accepted criteria: three-case map/list equivalence, dated evidence/history, independent permission/delivery meaning, timing uncertainty, contextual participation, inferred geometry labels, keyboard access, narrow enlarged-text reading and usable map-failure fallback. The implementation checkpoint and acceptance table below narrow the earlier design specification; its deferred filters are not missing first-slice requirements.
+- Upstream `code-review` applied with separate fresh read-only reviewers: `/root/slice_standards` for repository standards and `/root/slice_spec` for accepted behaviour. Both initially stopped at a usage limit on 23 November; neither incomplete attempt was counted as passed. Both resumed and returned final reports on 25 November. Coordinator `/root` performed executable checks and visual inspection separately. No claim of an `/implement-spec` benchmark or retrospective TDD evidence for work not observed.
+- Acceptance: on 25 November the user accepted the current slice. This closes its delivery loop with the documented limitations retained. Future slices may revise its implementation and presentation through separately agreed outcomes.
+- Next action: commit the close-out documentation checkpoint if desired, then discuss the next resident-facing outcome using the existing product context and feedback. No next feature, commit, push or deployment was performed in this close-out.
+
+#### Delivered outcome and resolved defects
+
+Residents can select Friar Street, Broad Street Mall and Hexagon Studio Theatre through the same map/list experience; read dated evidence, history, uncertainty and source references; and find contextual official participation links. Geometry is visibly approximate and coverage incomplete. The list/evidence remains usable if the map fails.
+
+| Earlier finding | Current resolution and evidence |
+| --- | --- |
+| R1: theatre summary implied live construction | `eebb52e` attributes the progress and opening target to the October 2026 report. The 2028 browser regression passes; Standards reviewer independently probed the dated wording and outcome-unverified notice. |
+| R2: malformed polygons threw during safeParse | `eebb52e` leaves missing/empty coordinates to base-schema diagnostics. Both regression cases pass; Standards reviewer additionally probed five malformed inputs and observed structured validation errors without throws. |
+| R3: enlarged-text test did not enlarge text; real layout overflowed | `eebb52e` corrects selector specificity and narrow layout. Browser test asserts the actual 32px root and document width no greater than 320px. Current viewport capture independently measured root 32px / document width 320px. |
+
+#### Standards
+
+`/root/slice_standards`: no actionable documented-standard violations or code-smell findings across application modules, curation, unit/browser tests, validation/dependency scripts and configuration. Shared rules remain independent of Reading curation and Leaflet; evidence dates, conflicts, history, uncertainty and missing geometry are preserved. The reviewer confirmed the existing fixes and rejected invalid viewing dates with direct probes. One probe first failed due to PowerShell encoding a middle dot as `?`; the Unicode-escaped probe passed. No refactor was warranted solely for this review. The reviewer did not run browser suites or inspect screenshots.
+
+#### Spec
+
+`/root/slice_spec`: no actionable missing accepted requirement, incorrect transcription against the checked specification or application scope creep. The reviewer checked application modules, curation/catalogue, indicative geometry, validation and test definitions. Permission/delivery, dated evidence/current status, unknown timing/seasonal targets, approximate locations/verified boundaries, history/conflicts, participation, incomplete coverage and equivalent list access remain distinct. The reviewer did not execute browser suites, inspect screenshots or conduct a fresh external-source audit.
+
+Review totals: Standards 0 actionable findings; Spec 0 actionable findings. No unresolved implementation blocker was identified against the accepted local-pilot scope.
+
+#### Verification and limits
+
+| Check | Actual close-out result |
+| --- | --- |
+| `npm.cmd test` | 23 November: 9 tests passed across 2 files. |
+| `npm.cmd run lint` / `npm.cmd run typecheck` | 23 November: passed; dependency rules cover 7 modules. |
+| `npm.cmd run validate:data` / `npm.cmd run build` | 23 November: passed; 3 records, 17 reference and 3 indicative features. Validation checks structure, not source truth. |
+| `npm.cmd run test:browser` | 23 November: 8 Chrome tests passed, including keyboard/focus, axe, real enlarged-text reflow, every-case map/list selection, overlaps, map fallback and 2028 staleness. The fallback test deliberately aborts the map import and logs the expected error. |
+| `npm.cmd run test:built` | 25 November: 1 Chrome three-case map/list test passed against the existing successful build. Application source was unchanged between runs. |
+| Visual inspection | 25 November: coordinator inspected desktop, mobile, selected evidence/history, site-scale and monochrome captures from the passing browser run. Preserved them under ignored `.local/first-slice-closeout-2026-11-25/` before the built test cleared test output. The 27,425px full-page enlarged-text capture visibly repeated content, so it was not relied on for complete visual evidence; separate live 320×800 viewport captures of history, participation and sources were inspected. DOM probe confirmed one main/title, 32px text and 320px document width. |
+| Documentation and final diff | 25 November: `git diff --check` and supplementary Node link checking passed (22 authored Markdown files). `python scripts/check_harness.py` could not start because Python is unavailable. Final application/data/test/dependency/public-asset diff against HEAD is empty; only this record, README and current workflow documentation changed during close-out. |
+
+These checks support local acceptance, not broader browser/device or assistive-technology conformance. Source checks remain dated 1 November 2026; this close-out did not re-audit council sources or submit a consultation response.
+
+#### Explicitly deferred and acceptance boundary
+
+- **Before public release or stronger factual claims:** refresh time-sensitive source/rights/participation checks; verify mall issued permission/delivery, theatre issued variation/current conditions and response-form operation. Current UI retains the agreed unverified wording and invitation fallback.
+- **Further validation:** resident comprehension/usefulness, human screen-reader use, browser-UI zoom, other engines and physical touch devices remain untested. Automated Chrome checks are partial accessibility evidence.
+- **Future feature decisions:** direct documentary geometry traceability, fuller street-map context, time/status filtering and broader coverage. User feedback recommends discussing traceability first; no next feature is selected or authorised by closing this slice.
+- **Human acceptance:** inspect selection through map/list, theatre dated wording/history, mall uncertainty, approximation labels and participation wording. Acceptance may retain these explicit pilot limitations; it does not authorise publication or start the next feature automatically.
+
+Previous checkpoint (2026-11-08): the user inspected the first slice and reports that it generally looks good, with follow-up concerns about street-map context, Reading town-centre specificity and the document basis for inferred geometry. The user subsequently authorised independent review and fixes within the existing slice; this work was in progress below. Local commits `6d0501e` and `c5c9fef` predated that review. The following dated entries preserve the earlier evidence and authorisation; the current close-out above supersedes their pending status.
 
 ### Independent review and scoped fixes (2026-11-08)
 
