@@ -43,6 +43,11 @@ const schema = z.object({
     history: z.array(claim.extend({ id: text, date: date.nullable(), follows: text.nullable(), relationship: text })).min(1),
     participationId: text.nullable(), participationContext: text,
     documentRoute: z.object({ url, label: text, sources }).optional(), geometry: geometry.nullable(),
+    locationExplanation: z.object({
+      meaning: text,
+      evidence: z.array(claim.extend({ locator: text, pdfPage: z.number().int().positive().optional(), checked: day })).min(1),
+      method: text, limits: text,
+    }).optional(),
   })),
 });
 

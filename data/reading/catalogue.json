@@ -57,6 +57,12 @@
       ],
       "participationId": "rbc:vision-2026", "participationContext": "The Vision invitation concerns town-centre priorities. No current application-comment window has been verified. Check the council register for documents using PL/24/0173; this is not a verified route to comment now.",
       "documentRoute": { "url": "https://www.reading.gov.uk/planning-and-building-control/planning-applications/search-planning-applications/", "label": "Check council planning documents — PL/24/0173", "sources": ["rbc:S9"] },
+      "locationExplanation": {
+        "meaning": "Approximate location of the southern part of Broad Street Mall and nearby public space.",
+        "evidence": [{ "text": "The officer report describes the southern part of the mall and nearby public realm. It does not supply this rectangle.", "sources": ["rbc:S2"], "locator": "PDF p.12, section 2.2 (cover counted as page 1)", "pdfPage": 12, "checked": "2026-11-26" }],
+        "method": "We drew a simplified rectangle using OpenStreetMap reference points for the mall, Queens Walk and Düsseldorf Way. Its edges are editorial choices.",
+        "limits": "The exact scheme extent is not established by this shape. It is not an official site boundary, building footprint, demolition extent or impact area, and does not mean the whole mall will be replaced."
+      },
       "geometry": null
     },
     {

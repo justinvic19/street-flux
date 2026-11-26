@@ -83,7 +83,7 @@ function Detail({ entry, sources }: { entry: Entry; sources: Catalogue['sources'
       {r.applications.length > 0 && <p className="application-refs">{r.applications.map(a => `${a.authority}: ${a.reference}`).join(' · ')}</p>}
       <h3>What is uncertain</h3>
       <ul className="uncertainties">{r.uncertainty.map((claim, i) => <li key={i}>{claim.text}{citations(claim.sources)}</li>)}</ul>
-      <div className="geometry-explanation"><h4>{entry.geometryLabel}</h4>{r.geometry ? <><p>{r.geometry.limits}</p><p>{r.geometry.transformation}</p><p>Role: {r.geometry.role} · {r.geometry.inferred ? 'Inferred' : 'Source-provided'} · Checked {formatDate(r.geometry.checked)}</p><p>Source: {r.geometry.source}. Original CRS: {r.geometry.sourceCrs}; GeoJSON coordinates are longitude, latitude.</p></> : <p>No usable geometry is available. The evidence remains accessible here.</p>}</div>
+      <LocationExplanation record={r} label={entry.geometryLabel} sources={sources} />
       <h3>History and earlier versions</h3>
       <ol className="history">{r.history.map(event => <li key={event.id} id={`history-${event.id}`}><time>{formatDate(event.date)}</time><strong>{event.relationship}</strong><p>{event.text}</p>{event.follows && <a className="history-link" href={`#history-${event.follows}`}>Related earlier event: {formatDate(r.history.find(e => e.id === event.follows)?.date ?? null)}</a>}{citations(event.sources)}</li>)}</ol>
     </div><aside className="participation" aria-labelledby="participation-title">
@@ -98,4 +98,35 @@ function Detail({ entry, sources }: { entry: Entry; sources: Catalogue['sources'
       <ul>{cited.map(s => <li id={`source-${s.id}`} key={s.id}><a href={s.url}>{s.title}</a><p>{s.publisher} · Published/updated: {formatDate(s.published)} · Checked: {formatDate(s.checked)}</p><p>{s.locator}</p><p className="reuse">{s.reuse}</p></li>)}</ul>
     </section><a href="#changes" className="back-link">Back to all changes ↑</a>
   </>;
+}
+
+function LocationExplanation({ record, label, sources }: { record: Catalogue['records'][number]; label: string; sources: Catalogue['sources'] }) {
+  const explanation = record.locationExplanation;
+  const geometry = record.geometry;
+  const provenance = geometry && <>
+    <p>{geometry.limits}</p><p>{geometry.transformation}</p>
+    <p>Role: {geometry.role} · {geometry.inferred ? 'Inferred' : 'Source-provided'} · Geometry checked: {formatDate(geometry.checked)}</p>
+    <p>Coordinate/reference source: {geometry.source}. Original CRS: {geometry.sourceCrs}; GeoJSON coordinates are longitude, latitude.</p>
+  </>;
+  return <section className="geometry-explanation" aria-label={explanation ? 'Why this shape?' : undefined}>
+    {explanation ? <>
+      <h3>Why this shape?</h3>
+      <h4>What it means</h4><p>{explanation.meaning}</p>
+      {!geometry && <p className="notice">Geometry unavailable. No usable shape is shown; the location evidence remains available below.</p>}
+      <h4>Why here?</h4>
+      {explanation.evidence.map((evidence, i) => <div key={i}>
+        <p>{evidence.text}</p>
+        {evidence.sources.map(id => {
+          const source = sources.find(s => s.id === id)!; // Catalogue validation guarantees referenced sources exist.
+          const href = evidence.pdfPage ? `${source.url.split('#')[0]}#page=${evidence.pdfPage}` : source.url;
+          return <p key={id}><a href={href}>{source.title}</a></p>;
+        })}
+        <p>{evidence.locator}</p>
+        <p>Location evidence checked: {formatDate(evidence.checked)}</p>
+      </div>)}
+      <h4>How we drew it</h4><p>{explanation.method}</p>
+      <h4>What remains unknown</h4><p>{explanation.limits}</p>
+      {geometry && <details><summary>Technical geometry provenance</summary>{provenance}</details>}
+    </> : <><h4>{label}</h4>{provenance ?? <p>No usable geometry is available. The evidence remains accessible here.</p>}</>}
+  </section>;
 }

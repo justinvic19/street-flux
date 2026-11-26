@@ -50,3 +50,34 @@ test('synthetic: publication rejects dangling evidence and history references ra
     { path: 'records.0.history.0.follows', message: 'Unknown history event: missing:revision' },
   ]) });
 });
+
+test('synthetic: location evidence survives validation without geometry', () => {
+  const input = syntheticCatalogue();
+  Object.assign(input.records[0], { locationExplanation: {
+    meaning: 'Synthetic approximate location',
+    evidence: [{ text: 'Synthetic location claim', sources: ['test:source'], locator: 'PDF p.2, section 1', pdfPage: 2, checked: '2026-11-26' }],
+    method: 'Synthetic editorial drawing', limits: 'Synthetic extent unknown',
+  } });
+  expect(validateCatalogue(input)).toMatchObject({ success: true, catalogue: { records: [{
+    geometry: null,
+    locationExplanation: { meaning: 'Synthetic approximate location', evidence: [{
+      sources: ['test:source'], locator: 'PDF p.2, section 1', pdfPage: 2, checked: '2026-11-26',
+    }] },
+  }] } });
+});
+
+test.each([
+  { evidence: [{ text: 'Synthetic', sources: ['missing:source'], locator: 'Section 1', checked: '2026-11-26' }], path: 'records.0.locationExplanation.evidence.0.sources' },
+  { evidence: [{ text: 'Synthetic', sources: ['test:source'], checked: '2026-11-26' }], path: 'records.0.locationExplanation.evidence.0.locator' },
+  { evidence: [{ text: 'Synthetic', sources: ['test:source'], locator: 'Section 1', checked: 'not a date' }], path: 'records.0.locationExplanation.evidence.0.checked' },
+  { evidence: [{ text: 'Synthetic', sources: ['test:source'], locator: 'PDF p.0', pdfPage: 0, checked: '2026-11-26' }], path: 'records.0.locationExplanation.evidence.0.pdfPage' },
+  { evidence: [], path: 'records.0.locationExplanation.evidence' },
+])('synthetic: incomplete location provenance is rejected at $path', ({ evidence, path }) => {
+  const input = syntheticCatalogue();
+  Object.assign(input.records[0], { locationExplanation: {
+    meaning: 'Synthetic approximate location', evidence, method: 'Synthetic drawing', limits: 'Unknown synthetic extent',
+  } });
+  expect(validateCatalogue(input)).toMatchObject({ success: false, errors: expect.arrayContaining([
+    expect.objectContaining({ path }),
+  ]) });
+});

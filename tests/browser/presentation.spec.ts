@@ -2,11 +2,12 @@ import { expect, test } from '@playwright/test';
 
 test.beforeEach(async ({ page }) => { await page.clock.setFixedTime(new Date('2026-11-01T12:00:00Z')); });
 
-test('local map overview, site scale, narrow layout and colour-independent presentation', async ({ page }) => {
+test('local map overview, site scale, narrow layout and colour-independent presentation', async ({ page, baseURL }) => {
   const errors: string[] = [];
   const remote: string[] = [];
   page.on('pageerror', error => errors.push(error.message));
-  page.on('request', request => { if (!request.url().startsWith('http://127.0.0.1:5173') && !request.url().startsWith('data:')) remote.push(request.url()); });
+  const localOrigin = new URL(baseURL!).origin;
+  page.on('request', request => { if (!request.url().startsWith('data:') && new URL(request.url()).origin !== localOrigin) remote.push(request.url()); });
   await page.setViewportSize({ width: 1440, height: 1080 });
   await page.emulateMedia({ reducedMotion: 'reduce' });
   await page.goto('/');
