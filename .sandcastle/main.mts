@@ -69,10 +69,11 @@ async function main() {
         if (!locked.job) throw new Error('Missing approved job.');
         await ready(locked.job);
         if (['needs-human', 'awaiting-acceptance', 'completed', 'failed'].includes(locked.phase)) throw new Error('Inspect and reconfigure the stopped job before arming again.');
-        if (!assess(await readQuota()).eligible) throw new Error('Live subscription quota is unavailable or reserved.');
+        const quota = assess(await readQuota());
+        if (!quota.eligible && !quota.nextCheckAt) throw new Error('Live subscription quota is unavailable or has no known reset.');
         return await updateState(directory, state => {
           if (state.control !== locked.control) throw new Error('User controls changed during arming; runner remains unarmed.');
-          return { ...state, armed: true };
+          return { ...state, armed: true, phase: quota.eligible ? 'configured' : 'quota-waiting', nextCheckAt: quota.nextCheckAt, reason: quota.reason };
         });
       } finally { await release(); }
     }
