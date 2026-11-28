@@ -1,4 +1,4 @@
-import { createSandbox, codex, type Sandbox } from '@ai-hero/sandcastle';
+import { createWorktree, codex, transferCodexSession, type Sandbox } from '@ai-hero/sandcastle';
 import { docker } from '@ai-hero/sandcastle/sandboxes/docker';
 import { parse } from 'smol-toml';
 import { readFile, writeFile, mkdir, access } from 'node:fs/promises';
@@ -6,7 +6,7 @@ import { createHash } from 'node:crypto';
 import { execFile } from 'node:child_process';
 import { promisify } from 'node:util';
 import { homedir } from 'node:os';
-import { join } from 'node:path';
+import { join, basename } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { assess, readQuota } from './quota.mts';
 import type { Job } from './state.mts';
@@ -31,14 +31,14 @@ async function role(job: Job, name: typeof roles[number]): Promise<Role> {
 }
 export async function fingerprint(job: Job) {
   const hash = createHash('sha256');
-  for (const name of ['main.mts', 'quota.mts', 'sandbox.mts', 'runner.mts', 'state.mts', 'Dockerfile', 'package-lock.json']) hash.update(await readFile(new URL(name, import.meta.url)));
+  for (const name of ['main.mts', 'quota.mts', 'sandbox.mts', 'runner.mts', 'state.mts', 'windows.mjs', 'schedule.ps1', 'Dockerfile', 'package-lock.json']) hash.update(await readFile(new URL(name, import.meta.url)));
   for (const name of roles) hash.update(await readFile(join(job.contextRoot, '.codex/agents', `${name}.toml`)));
   hash.update(await readFile(join(job.contextRoot, 'docs/agents/model-routing.md')));
   hash.update(await host('docker', ['image', 'inspect', '--format', '{{.Id}}', 'streetflux-afk:0.1']));
   return hash.update(JSON.stringify(job)).digest('hex');
 }
 export const implementationRole = (job: Job) => role(job, 'streetflux_implementer');
-async function open(job: Job, directory: string, branch: string) {
+async function open(job: Job, directory: string, branch: string, failSetup = false) {
   if (process.platform === 'win32') throw new Error('Run Sandcastle inside WSL2; native Windows drive-letter mounts are incompatible with this pinned SDK.');
   const auth = join(process.env.STREETFLUX_HOST_CODEX_HOME ?? join(homedir(), '.codex'), 'auth.json');
   await access(auth);
@@ -47,14 +47,21 @@ async function open(job: Job, directory: string, branch: string) {
   await writeFile(join(context, 'model-routing.md'), await readFile(join(job.contextRoot, 'docs/agents/model-routing.md')));
   const token = await host(ghBinary, ['auth', 'token']);
   if (!token) throw new Error('GitHub authentication is unavailable.');
-  const sandbox = await createSandbox({ branch, baseBranch: job.base, cwd: repoRoot,
+  const worktree = await createWorktree({ branchStrategy: { type: 'branch', branch, baseBranch: job.base }, cwd: repoRoot });
+  try {
+    await host('git', ['-C', worktree.worktreePath, 'merge-base', '--is-ancestor', job.base, 'HEAD']);
+  } catch (error) { await worktree.close(); throw new Error('Work branch does not preserve the pinned #13 base.', { cause: error }); }
+  let sandbox: Sandbox;
+  try { sandbox = await worktree.createSandbox({
     sandbox: docker({ imageName: 'streetflux-afk:0.1', containerUid: 1000, containerGid: 1000,
       mounts: [{ hostPath: auth, sandboxPath: '/home/agent/host-auth.json', readonly: true }, { hostPath: context, sandboxPath: '/home/agent/streetflux-context', readonly: true }],
       env: { GH_TOKEN: token, OPENAI_API_KEY: '', OPENAI_KEY: '' }, cpus: 6, memory: '8g', pidsLimit: 1024 }),
     hooks: { sandbox: { onSandboxReady: [
-      { command: 'mkdir -p "$HOME/.codex/agents" && install -m 600 /home/agent/host-auth.json "$HOME/.codex/auth.json" && cp /home/agent/streetflux-context/streetflux_*.toml "$HOME/.codex/agents/" && printf "%s\\n" "For authorised task routing, read /home/agent/streetflux-context/model-routing.md. Follow project AGENTS.md and unchanged upstream skills. Human acceptance before main merge is required." > "$HOME/.codex/AGENTS.md"' },
+      { command: 'mkdir -p "$HOME/.codex/agents" && install -m 600 /home/agent/host-auth.json "$HOME/.codex/auth.json" && cp /home/agent/streetflux-context/streetflux_*.toml "$HOME/.codex/agents/" && printf "%s\\n" "For authorised task routing, read /home/agent/streetflux-context/model-routing.md. Follow project AGENTS.md and unchanged upstream skills. Human acceptance before main merge is required." > "$HOME/.codex/AGENTS.md"' + (failSetup ? ' && false' : '') },
     ] } },
-  });
+  }); } catch (error) { await worktree.close(); throw error; }
+  const closeSandbox = sandbox.close.bind(sandbox);
+  sandbox.close = async () => { await closeSandbox(); return worktree.close(); };
   await writeFile(join(directory, 'active-sandbox.json'), JSON.stringify({ id: sandbox.sandboxId, branch, worktreePath: sandbox.worktreePath, ownerPid: process.pid }, null, 2), { mode: 0o600 });
   return sandbox;
 }
@@ -64,8 +71,8 @@ async function checked(sandbox: Sandbox, directory: string, name: string, comman
   if (result.exitCode !== 0) throw new Error(`Sandbox check failed: ${name}; inspect its private log.`);
   return result.stdout + '\n' + result.stderr;
 }
-function provider(selected: Role, onSession?: (id: string) => void) {
-  const upstream = codex(selected.model, { effort: selected.effort, approvalsReviewer: 'auto_review' });
+function provider(selected: Role, directory: string, onSession?: (id: string) => void) {
+  const upstream = codex(selected.model, { effort: selected.effort, approvalsReviewer: 'auto_review', sessionStorage: { hostSessionsDir: join(directory, 'sessions') } });
   return { ...upstream, parseStreamLine(line: string) {
     const events = upstream.parseStreamLine(line);
     for (const event of events) if (event.type === 'session_id') onSession?.(event.sessionId);
@@ -78,12 +85,25 @@ function provider(selected: Role, onSession?: (id: string) => void) {
     return { ...built, command: built.command.replace(' -a on-request -s danger-full-access', ` -c 'approval_policy="on-request"' -c 'sandbox_mode="danger-full-access"'`) };
   } };
 }
+async function captureInterrupted(sandbox: Sandbox, directory: string, id: string) {
+  if (!/^[a-zA-Z0-9-]+$/.test(id)) throw new Error('Invalid captured session identity.');
+  const found = await sandbox.exec(`find "$HOME/.codex/sessions" -type f -name ${quote(`rollout-*-${id}.jsonl`)} -print -quit`);
+  const source = found.stdout.trim();
+  if (found.exitCode || !source.startsWith('/home/agent/.codex/sessions/') || source.includes('\n')) throw new Error('Interrupted conversation is unavailable; preserved work requires a fresh handoff.');
+  const content = await sandbox.exec(`cat ${quote(source)}`);
+  if (content.exitCode) throw new Error('Cannot read interrupted conversation.');
+  const cwd = (await sandbox.exec('pwd')).stdout.trim();
+  const target = join(directory, 'sessions', basename(source));
+  await mkdir(join(directory, 'sessions'), { recursive: true });
+  await writeFile(target, transferCodexSession(content.stdout, cwd, repoRoot), { mode: 0o600 });
+  return target;
+}
 async function enoughQuota() {
   const decision = assess(await readQuota());
   if (!decision.eligible) throw new Error(`Probe cannot spend subscription quota: ${decision.reason}`);
 }
 
-export async function probe(job: Job, directory: string): Promise<Receipt> {
+export async function probe(job: Job, directory: string, signal: AbortSignal): Promise<Receipt> {
   await enoughQuota(); await mkdir(directory, { recursive: true });
   const before = await fingerprint(job);
   const branch = `afk/probe-${Date.now()}`;
@@ -97,9 +117,15 @@ export async function probe(job: Job, directory: string): Promise<Receipt> {
     checks.subscription = true;
     await checked(sandbox, directory, 'github', 'gh api repos/justinvic19/street-flux --jq .full_name');
     checks.github = true;
-    const discovery = await checked(sandbox, directory, 'discovery', "codex debug prompt-input 'Use $mattpocock-skills:implement for the approved task.'");
+    const discovery = await checked(sandbox, directory, 'discovery', "codex debug prompt-input 'Report runtime capabilities.'");
     if (!roles.every(name => discovery.includes(name)) || !discovery.includes('mattpocock-skills')) throw new Error('Project roles or upstream plugin were not discovered.');
     checks.discovery = true;
+    const skillRoot = '/home/agent/.codex/plugins/cache/mattpocock/mattpocock-skills/1.3.2/skills/engineering';
+    for (const name of ['implement', 'implement-spec', 'tdd', 'code-review']) {
+      const contents = await checked(sandbox, directory, `skill-${name}`, `cat ${quote(`${skillRoot}/${name}/SKILL.md`)}`);
+      if (!contents.includes(`name: ${name}`)) throw new Error(`Installed upstream skill is missing: ${name}`);
+    }
+    checks.upstreamSkillFiles = ['implement', 'implement-spec', 'tdd', 'code-review'];
     await checked(sandbox, directory, 'install', 'npm ci --ignore-scripts --no-audit --no-fund', 300000);
     await checked(sandbox, directory, 'unit', 'npm test', 180000);
     await checked(sandbox, directory, 'typecheck', 'npm run typecheck');
@@ -110,34 +136,58 @@ export async function probe(job: Job, directory: string): Promise<Receipt> {
     await checked(sandbox, directory, 'fixture-stage', 'git add -- afk-capability-fixture.txt');
     await checked(sandbox, directory, 'fixture-commit', 'git -c user.name="StreetFlux sandbox probe" -c user.email="afk-probe@localhost" commit -m "AFK capability fixture only"');
     await enoughQuota();
-    const review = await sandbox.run({ agent: provider(selected), maxIterations: 1, logging: { type: 'file', path: join(directory, 'skill-review.log') },
-      prompt: `This is a sandbox compatibility probe, not application implementation. Use the installed $mattpocock-skills:code-review skill for git diff ${job.base}...HEAD. The independent specification is: the sole new fixture file afk-capability-fixture.txt contains AFK_PROBE_OK followed by a newline; application files are unchanged. Read project AGENTS.md. Follow the upstream two-axis review, spawning two fresh streetflux_reviewer agents (one Standards, one Spec), read-only. Follow /home/agent/streetflux-context/model-routing.md. Do not edit files, commit, publish or close issues. Once both reports return, include AFK_SKILLS_OK.` });
+    signal.throwIfAborted();
+    const review = await sandbox.run({ agent: provider(selected, directory), signal, maxIterations: 1, logging: { type: 'file', path: join(directory, 'skill-review.log') },
+      prompt: `This is a sandbox compatibility probe, not application implementation. Read ${skillRoot}/implement-spec/SKILL.md to confirm the installed dispatch workflow, without progressing application tickets. Use the installed $mattpocock-skills:code-review skill at ${skillRoot}/code-review/SKILL.md for git diff ${job.base}...HEAD. The independent specification is: the sole new fixture file afk-capability-fixture.txt contains AFK_PROBE_OK followed by a newline; application files are unchanged. Read project AGENTS.md. Follow the upstream two-axis review, spawning exactly two fresh streetflux_reviewer agents with fork_turns none, task_name standards and spec respectively, one axis each, read-only. Follow /home/agent/streetflux-context/model-routing.md. Wait for both actual final reports, then call collaboration.list_agents to evidence that both completed. Only you, the coordinator, may write afk-review-evidence.json with JSON {"standards":{"findings":[],"report":"ACTUAL REPORT"},"spec":{"findings":[],"report":"ACTUAL REPORT"}} populated from the returned reports; report any real findings honestly. Do not otherwise edit files, commit, publish or close issues. Once both reports return, include AFK_SKILLS_OK.` });
     if (!review.stdout.includes('AFK_SKILLS_OK')) throw new Error('The upstream review probe did not finish.');
     const session = review.iterations.at(-1);
     if (!session?.sessionId || !session.sessionFilePath) throw new Error('Sandcastle did not capture a resumable session.');
     const transcript = await readFile(session.sessionFilePath, 'utf8');
     const payloads = transcript.split('\n').filter(Boolean).map(line => JSON.parse(line).payload).filter(Boolean);
-    const spawns = payloads.filter(payload => payload.type === 'function_call' && /spawn_agent$/.test(payload.name ?? ''));
-    if (spawns.length < 2 || !spawns.every(payload => String(payload.arguments).includes('streetflux_reviewer'))) throw new Error('Two fresh routed review-agent calls were not evidenced in the captured session.');
+    const spawns = payloads.filter(payload => payload.type === 'function_call' && /spawn_agent$/.test(payload.name ?? '')).map(payload => JSON.parse(payload.arguments));
+    if (spawns.length !== 2 || !['standards', 'spec'].every(axis => spawns.some(call => call.task_name === axis && call.agent_type === 'streetflux_reviewer' && call.fork_turns === 'none'))) throw new Error('Two fresh routed review axes were not evidenced in the captured session.');
+    const lists = payloads.filter(payload => payload.type === 'function_call' && payload.name === 'list_agents');
+    const outputs = lists.map(call => payloads.find(payload => payload.type === 'function_call_output' && payload.call_id === call.call_id)?.output ?? '');
+    const tables = outputs.map(output => JSON.parse(output).agents ?? []);
+    const completed: Record<string, string> = {};
+    for (const axis of ['standards', 'spec']) {
+      const entry = tables.flat().find(entry => entry.agent_name?.endsWith(`/${axis}`) && typeof entry.agent_status?.completed === 'string');
+      if (!entry || entry.agent_status.completed.length < 20) throw new Error(`Completed ${axis} review was not evidenced in the captured agent table.`);
+      completed[axis] = entry.agent_status.completed;
+    }
+    const reports = JSON.parse(await checked(sandbox, directory, 'review-reports', 'cat afk-review-evidence.json'));
+    for (const axis of ['standards', 'spec']) if (!Array.isArray(reports[axis]?.findings) || reports[axis].findings.length || typeof reports[axis].report !== 'string' || reports[axis].report.replace(/\s+/g, ' ').trim() !== completed[axis].replace(/\s+/g, ' ').trim()) throw new Error(`Fixture review has missing reports or unresolved ${axis} findings.`);
     checks.freshReviewCalls = spawns.length;
     await checked(sandbox, directory, 'checkpoint', 'printf "AFK_CHECKPOINT\\n" > afk-interruption-checkpoint.txt');
-    const cancellation = new AbortController(); const timer = setTimeout(() => cancellation.abort(new Error('intentional-probe-interruption')), 1000);
+    const cancellation = new AbortController(); const timer = setTimeout(() => cancellation.abort(new Error('intentional-probe-interruption')), 5000);
+    let interruptedSession: string | undefined;
     let interrupted = false;
-    try { await sandbox.run({ agent: provider(selected), prompt: 'Run sleep 30, then report probe finished. Do not change any files.', maxIterations: 1, signal: cancellation.signal, logging: { type: 'file', path: join(directory, 'interruption.log') } }); }
+    try { await sandbox.run({ agent: provider(selected, directory, id => { interruptedSession = id; }), prompt: 'Run sleep 30, then report probe finished. Do not change any files.', maxIterations: 1, signal: AbortSignal.any([signal, cancellation.signal]), logging: { type: 'file', path: join(directory, 'interruption.log') } }); }
     catch { interrupted = cancellation.signal.aborted; }
     finally { clearTimeout(timer); }
     if (!interrupted) throw new Error('The interruption probe did not stop as expected.');
+    signal.throwIfAborted();
+    let recoveredSession = session.sessionId;
+    if (interruptedSession) {
+      try { await captureInterrupted(sandbox, directory, interruptedSession); recoveredSession = interruptedSession; }
+      catch { checks.interruptionCapture = 'unavailable; using last captured session'; }
+    }
     const firstClose = await sandbox.close(); closed = true;
     checks.interruptedWorktree = firstClose.preservedWorktreePath;
     if (!firstClose.preservedWorktreePath) throw new Error('Interrupted worktree was not preserved.');
+    let setupFailed = false;
+    try { const unexpected = await open(job, directory, branch, true); await unexpected.close(); }
+    catch { setupFailed = true; }
+    if (!setupFailed || (await readFile(join(firstClose.preservedWorktreePath, 'afk-interruption-checkpoint.txt'), 'utf8')).trim() !== 'AFK_CHECKPOINT') throw new Error('A failed sandbox restart lost preserved work.');
+    checks.failedSetupPreservesWork = true;
     sandbox = await open(job, directory, branch); closed = false;
     await checked(sandbox, directory, 'auth-second-container', 'codex login status');
     const checkpoint = await checked(sandbox, directory, 'checkpoint-after-reopen', 'cat afk-interruption-checkpoint.txt');
     if (checkpoint.trim() !== 'AFK_CHECKPOINT') throw new Error('Interrupted work was lost.');
     await enoughQuota();
-    const resumed = await sandbox.run({ agent: provider(selected), resumeSession: session.sessionId, maxIterations: 1, logging: { type: 'file', path: join(directory, 'resume.log') }, prompt: 'This is the continuation of the compatibility probe. Read afk-interruption-checkpoint.txt. If it contains AFK_CHECKPOINT, report AFK_RESUME_OK. Do not edit files or run reviews again.' });
+    const resumed = await sandbox.run({ agent: provider(selected, directory), signal, resumeSession: recoveredSession, maxIterations: 1, logging: { type: 'file', path: join(directory, 'resume.log') }, prompt: 'This is the continuation of the compatibility probe. Read afk-interruption-checkpoint.txt. If it contains AFK_CHECKPOINT, report AFK_RESUME_OK. Do not edit files or run reviews again.' });
     if (!resumed.stdout.includes('AFK_RESUME_OK')) throw new Error('Captured-session resumption was not demonstrated.');
-    checks.recovery = 'last-captured-session-plus-preserved-worktree';
+    checks.recovery = recoveredSession === interruptedSession ? 'interrupted-session-plus-preserved-worktree' : 'last-captured-session-plus-preserved-worktree';
     const after = await fingerprint(job);
     if (before !== after) throw new Error('Harness configuration changed during the probe.');
     const receipt: Receipt = { ready: true, fingerprint: after, checkedAt: new Date().toISOString(), branch, sessionId: session.sessionId, checks };
@@ -157,12 +207,16 @@ export async function runJob(job: Job, directory: string, signal: AbortSignal, r
     await checked(sandbox, directory, 'job-install', 'npm ci --ignore-scripts --no-audit --no-fund', 300000);
     signal.throwIfAborted();
     const selected = await role(job, 'streetflux_implementer');
-    const result = await sandbox.run({ agent: provider(selected, id => { observedSession = id; }), maxIterations: 1, signal, ...(resumeSession ? { resumeSession } : {}), logging: { type: 'file', path: join(directory, `job-${Date.now()}.log`) },
+    const result = await sandbox.run({ agent: provider(selected, directory, id => { observedSession = id; }), maxIterations: 1, signal, ...(resumeSession ? { resumeSession } : {}), logging: { type: 'file', path: join(directory, `job-${Date.now()}.log`) },
       prompt: `Use the installed $mattpocock-skills:implement-spec to implement only https://github.com/justinvic19/street-flux/issues/12 and its approved tickets #13–#15. Reuse existing verified #13 work at ${job.base}; do not duplicate it or reset preserved changes. Continue the dependency frontier using GitHub native dependencies. Follow project AGENTS.md and /home/agent/streetflux-context/model-routing.md, unchanged upstream TDD and fresh independent Standards/Spec review. Use experiment branches and local integration only. Preserve source evidence, dates, uncertainty and attribution; exclude submitted plans/images and raw source documents from commits or tracker comments. Recommendations do not prove permission/delivery. No push, main changes, deployment, paid fallback or reset redemption. If recovering without captured conversation, inspect the preserved branch/diff and actual verification artifacts before continuing; do not start over. Stop for a consequential unresolved decision or once the scope is ready for human acceptance. End with AFK_READY_FOR_HUMAN only when the full approved scope has been verified and independently reviewed; otherwise explain the blocker. Completion wording alone is not human acceptance.` });
     capturedSession = result.iterations.at(-1)?.sessionFilePath;
     return result;
   } finally {
+    if (observedSession && !capturedSession) {
+      try { capturedSession = await captureInterrupted(sandbox, directory, observedSession); }
+      catch { /* Named branch/dirty worktree remains the recovery source when capture is unavailable. */ }
+    }
     const closed = await sandbox.close();
-    await writeFile(join(directory, 'checkpoint.json'), JSON.stringify({ branch: job.branch, sessionId: observedSession ?? null, sessionFilePath: capturedSession ?? null, closedAt: new Date().toISOString(), preservedWorktreePath: closed.preservedWorktreePath ?? null }, null, 2), { mode: 0o600 });
+    await writeFile(join(directory, 'checkpoint.json'), JSON.stringify({ job, sessionId: observedSession ?? null, sessionFilePath: capturedSession ?? null, closedAt: new Date().toISOString(), preservedWorktreePath: closed.preservedWorktreePath ?? null }, null, 2), { mode: 0o600 });
   }
 }

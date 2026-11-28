@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto';
-import { access, appendFile } from 'node:fs/promises';
-import { join } from 'node:path';
+import { access, appendFile, readFile } from 'node:fs/promises';
+import { join, resolve, sep } from 'node:path';
 import { execFile } from 'node:child_process';
 import { promisify } from 'node:util';
 import { readState, updateState } from './state.mts';
@@ -8,18 +8,26 @@ import { assess, readQuota } from './quota.mts';
 import { runJob, implementationRole } from './sandbox.mts';
 
 const exec = promisify(execFile);
-export async function tick(directory: string) {
+export async function dispatchDecision(directory: string) {
   const state = await readState(directory);
-  if (state.paused || !state.armed) return { ran: false, reason: state.paused ? 'user-paused' : 'not-armed' };
-  if (state.phase === 'running') {
-    return updateState(directory, latest => ({ ...latest, armed: false, phase: 'needs-human', reason: 'Previous controller stopped without a completed checkpoint; inspect preserved work before recovery.' }));
-  }
-  if (state.nextCheckAt && Date.now() / 1000 < state.nextCheckAt) return { ran: false, reason: 'waiting-reset', nextCheckAt: state.nextCheckAt };
+  if (state.paused || !state.armed) return { eligible: false, reason: state.paused ? 'user-paused' : 'not-armed', phase: state.phase, nextCheckAt: null };
+  if (state.phase === 'running') return { eligible: false, reason: 'Previous controller stopped without a completed checkpoint; inspect preserved work before recovery.', phase: 'needs-human', nextCheckAt: null };
+  if (state.nextCheckAt && Date.now() / 1000 < state.nextCheckAt) return { eligible: false, reason: 'waiting-reset', phase: 'quota-waiting', nextCheckAt: state.nextCheckAt };
   const decision = assess(await readQuota());
-  if (!decision.eligible) return updateState(directory, latest => ({ ...latest, phase: decision.nextCheckAt ? 'quota-waiting' : 'needs-human', armed: latest.armed && !!decision.nextCheckAt, nextCheckAt: decision.nextCheckAt, reason: decision.reason }));
+  if (!decision.eligible) return { ...decision, phase: decision.nextCheckAt ? 'quota-waiting' : 'needs-human' };
   if (!state.job) throw new Error('Missing approved job.');
   const prior = await exec(process.env.STREETFLUX_HOST_GH_BIN ?? 'gh', ['issue', 'view', '13', '--repo', 'justinvic19/street-flux', '--json', 'state'], { windowsHide: true, timeout: 30000 });
-  if (JSON.parse(prior.stdout).state !== 'CLOSED') return updateState(directory, latest => ({ ...latest, armed: false, phase: 'needs-human', reason: 'Existing #13 delivery awaits human acceptance and tracker reconciliation; it will not be dispatched again.' }));
+  if (JSON.parse(prior.stdout).state !== 'CLOSED') return { eligible: false, phase: 'needs-human', nextCheckAt: null, reason: 'Existing #13 delivery awaits human acceptance and tracker reconciliation; it will not be dispatched again.' };
+  return { eligible: true, reason: 'available', phase: 'configured', nextCheckAt: null };
+}
+export async function tick(directory: string) {
+  const decision = await dispatchDecision(directory);
+  if (!decision.eligible) {
+    if (['user-paused', 'not-armed'].includes(decision.reason)) return { ran: false, reason: decision.reason };
+    return updateState(directory, latest => ({ ...latest, phase: decision.phase, armed: latest.armed && decision.phase === 'quota-waiting', nextCheckAt: decision.nextCheckAt, reason: decision.reason }));
+  }
+  const state = await readState(directory);
+  if (!state.job) throw new Error('Missing approved job.');
   const selected = await implementationRole(state.job);
   const attempt = randomUUID();
   const starting = await updateState(directory, latest => latest.paused || !latest.armed ? latest : ({ ...latest, phase: 'running', attempt, model: selected.model, nextCheckAt: null, reason: undefined }));
@@ -46,10 +54,15 @@ export async function tick(directory: string) {
   }, 2000);
   const interrupt = () => { stop = 'disabled'; controller.abort(); };
   process.once('SIGINT', interrupt); process.once('SIGTERM', interrupt);
-  let sessionId = state.sessionId;
-  if (sessionId) {
-    try { if (!state.sessionFilePath) throw new Error('No transcript'); await access(state.sessionFilePath); }
-    catch { sessionId = undefined; }
+  let sessionId: string | undefined;
+  try {
+    const checkpoint = JSON.parse(await readFile(join(directory, 'checkpoint.json'), 'utf8'));
+    if (JSON.stringify(checkpoint.job) !== JSON.stringify(state.job)) throw new Error('Checkpoint belongs to a different approved job.');
+    if (typeof checkpoint.sessionId === 'string' && typeof checkpoint.sessionFilePath === 'string' && resolve(checkpoint.sessionFilePath).startsWith(resolve(directory, 'sessions') + sep)) {
+      await access(checkpoint.sessionFilePath); sessionId = checkpoint.sessionId;
+    }
+  } catch (error) {
+    await appendFile(join(directory, 'events.jsonl'), JSON.stringify({ attempt, outcome: 'fresh-handoff', reason: (error as Error).message }) + '\n', { mode: 0o600 });
   }
   try {
     const result = await runJob(state.job, directory, controller.signal, sessionId);

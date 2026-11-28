@@ -78,3 +78,12 @@ test('the Windows entry point refuses an uninstalled runtime rather than launchi
   assert.notEqual(result.status, 0);
   assert.match(result.stderr, /AFK runtime is not installed/);
 });
+
+test('a dry dispatch decision is read-only and a timer cannot record human acceptance', () => {
+  const directory = mkdtempSync(join(tmpdir(), 'streetflux-afk-plan-'));
+  assert.equal(cli(directory, 'plan').reason, 'not-armed');
+  assert.equal(cli(directory, 'status').phase, 'unconfigured');
+  const accept = spawnSync(process.execPath, [main, 'accept', '--note', 'Inspected the work', '--state-dir', directory], { encoding: 'utf8' });
+  assert.notEqual(accept.status, 0);
+  assert.match(accept.stderr, /Only work awaiting human inspection/);
+});

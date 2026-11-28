@@ -8,6 +8,7 @@ import { readState, updateState, workerLock } from './state.mts';
 const { values, positionals } = parseArgs({ allowPositionals: true, options: {
   'state-dir': { type: 'string', default: fileURLToPath(new URL('./runtime/', import.meta.url)) },
   input: { type: 'string' },
+  note: { type: 'string' },
   spec: { type: 'string' }, base: { type: 'string' }, 'context-root': { type: 'string' },
 } });
 const directory = resolve(values['state-dir']!);
@@ -24,41 +25,81 @@ async function main() {
   const current = await readState(directory);
   switch (command) {
     case 'status': return current;
+    case 'accept': {
+      const release = await workerLock(directory);
+      try {
+        return await updateState(directory, state => {
+          if (state.phase !== 'needs-human' || !values.note?.trim()) throw new Error('Only work awaiting human inspection can be accepted, with --note describing that inspection.');
+          return { ...state, armed: false, phase: 'completed', reason: `Human inspection recorded: ${values.note.trim()}`, control: (state.control ?? 0) + 1 };
+        });
+      } finally { await release(); }
+    }
+    case 'plan': {
+      if (current.paused || !current.armed) return { eligible: false, reason: current.paused ? 'user-paused' : 'not-armed' };
+      if (!current.job) return { eligible: false, reason: 'missing-scope' };
+      try { await ready(current.job); }
+      catch { return { eligible: false, reason: 'readiness-required' }; }
+      const { dispatchDecision } = await import('./runner.mts');
+      return dispatchDecision(directory);
+    }
     case 'check-ready': {
       if (!current.job) throw new Error('Real sandbox readiness requires a configured approved job.');
       await ready(current.job);
       return { ready: true, armed: current.armed, paused: current.paused };
     }
-    case 'pause': return updateState(directory, state => ({ ...state, paused: true }));
-    case 'resume': return updateState(directory, state => ({ ...state, paused: false }));
-    case 'disable': return updateState(directory, state => ({ ...state, armed: false }));
+    case 'pause': return updateState(directory, state => ({ ...state, control: (state.control ?? 0) + 1, paused: true }));
+    case 'resume': return updateState(directory, state => ({ ...state, control: (state.control ?? 0) + 1, paused: false }));
+    case 'disable': return updateState(directory, state => ({ ...state, control: (state.control ?? 0) + 1, armed: false }));
     case 'configure': {
       if (values.spec !== '12') throw new Error('This pilot permits only spec #12 and its approved tickets #13–#15.');
       if (!values.base || !values['context-root']) throw new Error('Provide --base COMMIT and --context-root WORKSPACE.');
+      if (!['aae146a', 'aae146a2da6c917f187208c10698fd54c51b7736'].includes(values.base)) throw new Error('The pilot base must preserve the pinned #13 delivery at aae146a.');
       const release = await workerLock(directory);
       try {
-        return await updateState(directory, state => ({ armed: false, paused: state.paused, phase: 'configured', job: { spec: 12, tickets: [13, 14, 15], base: values.base!, branch: 'afk/spec-12', contextRoot: resolve(values['context-root']!) } }));
+        return await updateState(directory, state => ({ armed: false, control: (state.control ?? 0) + 1, paused: state.paused, phase: 'configured', job: { spec: 12, tickets: [13, 14, 15], base: 'aae146a2da6c917f187208c10698fd54c51b7736', branch: 'afk/spec-12', contextRoot: resolve(values['context-root']!) } }));
       } finally { await release(); }
     }
     case 'arm': {
       if (!current.job) throw new Error('Real sandbox readiness requires a configured approved job.');
       const release = await workerLock(directory);
       try {
-        await ready(current.job);
-        if (['needs-human', 'completed', 'failed'].includes(current.phase)) throw new Error('Inspect and reconfigure the stopped job before arming again.');
+        const locked = await readState(directory);
+        if (!locked.job) throw new Error('Missing approved job.');
+        await ready(locked.job);
+        if (['needs-human', 'completed', 'failed'].includes(locked.phase)) throw new Error('Inspect and reconfigure the stopped job before arming again.');
         if (!assess(await readQuota()).eligible) throw new Error('Live subscription quota is unavailable or reserved.');
-        return await updateState(directory, state => ({ ...state, armed: true }));
+        return await updateState(directory, state => {
+          if (state.control !== locked.control) throw new Error('User controls changed during arming; runner remains unarmed.');
+          return { ...state, armed: true };
+        });
       } finally { await release(); }
     }
     case 'probe': {
       if (!current.job) throw new Error('Configure the approved job before probing.');
       const release = await workerLock(directory);
       try {
-        if (current.armed || current.paused) throw new Error('Disable and explicitly resume the runner before probing.');
+        const locked = await readState(directory);
+        if (!locked.job || locked.armed || locked.paused) throw new Error('Disable and explicitly resume a configured runner before probing.');
         await mkdir(directory, { recursive: true });
         await writeFile(join(directory, 'readiness.json'), JSON.stringify({ ready: false }));
         const { probe } = await import('./sandbox.mts');
-        return await probe(current.job, directory);
+        const controller = new AbortController();
+        let polling = false; let lastQuota = Date.now();
+        const interval = setInterval(async () => {
+          if (polling || controller.signal.aborted) return;
+          polling = true;
+          try {
+            const controls = await readState(directory);
+            if (controls.paused || controls.control !== locked.control) controller.abort(new Error('Probe stopped by user controls.'));
+            if (Date.now() - lastQuota >= 60000) {
+              lastQuota = Date.now();
+              if (!assess(await readQuota()).eligible) controller.abort(new Error('Probe stopped at quota reserve.'));
+            }
+          } catch (error) { controller.abort(error); }
+          finally { polling = false; }
+        }, 2000);
+        try { return await probe(locked.job, directory, AbortSignal.any([controller.signal, AbortSignal.timeout(45 * 60000)])); }
+        finally { clearInterval(interval); }
       } finally { await release(); }
     }
     case 'quota': {
@@ -70,13 +111,18 @@ async function main() {
       if (!current.armed) return { ran: false, reason: 'not-armed' };
       const release = await workerLock(directory);
       try {
-        if (!current.job) throw new Error('Missing approved scope.');
-        await ready(current.job);
+        const locked = await readState(directory);
+        if (locked.paused || !locked.armed) return { ran: false, reason: 'Stopped before dispatch.' };
+        if (!locked.job) throw new Error('Missing approved scope.');
+        await ready(locked.job);
         const { tick } = await import('./runner.mts');
         return await tick(directory);
+      } catch (error) {
+        await updateState(directory, state => ({ ...state, armed: false, phase: 'failed', reason: 'Preflight or controller failure requires inspection.', lastError: (error as Error).message }));
+        throw error;
       } finally { await release(); }
     }
-    default: throw new Error('Unknown command. Use status, configure, probe, arm, pause, resume, disable, quota or tick.');
+    default: throw new Error('Unknown command. Use status, plan, configure, probe, arm, pause, resume, disable, quota, accept or tick.');
   }
 }
 try { console.log(JSON.stringify(await main(), null, 2)); }

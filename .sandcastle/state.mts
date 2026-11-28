@@ -1,11 +1,12 @@
 import { readFile, writeFile, mkdir, rename, rm, rmdir } from 'node:fs/promises';
 import { join } from 'node:path';
 import { randomUUID } from 'node:crypto';
+import { fileURLToPath } from 'node:url';
 import { setTimeout } from 'node:timers/promises';
 
 export type Job = { spec: 12; tickets: number[]; base: string; branch: string; contextRoot: string };
 export type State = {
-  armed: boolean; paused: boolean; phase: string; job?: Job;
+  armed: boolean; paused: boolean; phase: string; job?: Job; control?: number;
   attempt?: string; model?: string; sessionId?: string; sessionFilePath?: string;
   nextCheckAt?: number | null; reason?: string; lastError?: string;
 };
@@ -36,9 +37,10 @@ export async function updateState(directory: string, change: (state: State) => S
   } finally { await rmdir(lock); }
 }
 export async function workerLock(directory: string) {
-  await mkdir(directory, { recursive: true });
-  const path = join(directory, 'worker.json');
-  try { await writeFile(path, JSON.stringify({ pid: process.pid, at: new Date().toISOString() }), { flag: 'wx', mode: 0o600 }); }
+  const root = fileURLToPath(new URL('./runtime/', import.meta.url));
+  await mkdir(root, { recursive: true });
+  const path = join(root, 'worker.json');
+  try { await writeFile(path, JSON.stringify({ pid: process.pid, stateDirectory: directory, at: new Date().toISOString() }), { flag: 'wx', mode: 0o600 }); }
   catch (error) {
     if ((error as NodeJS.ErrnoException).code !== 'EEXIST') throw error;
     // A dead controller can leave a live Docker child. Never reclaim automatically.
