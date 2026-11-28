@@ -68,7 +68,7 @@ async function main() {
         const locked = await readState(directory);
         if (!locked.job) throw new Error('Missing approved job.');
         await ready(locked.job);
-        if (['needs-human', 'awaiting-acceptance', 'completed', 'failed'].includes(locked.phase)) throw new Error('Inspect and reconfigure the stopped job before arming again.');
+        if (['running', 'needs-human', 'awaiting-acceptance', 'completed', 'failed'].includes(locked.phase)) throw new Error('Inspect and reconfigure the stopped job before arming again.');
         const quota = assess(await readQuota());
         if (!quota.eligible && !quota.nextCheckAt) throw new Error('Live subscription quota is unavailable or has no known reset.');
         return await updateState(directory, state => {
