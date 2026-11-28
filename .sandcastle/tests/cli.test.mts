@@ -87,3 +87,11 @@ test('a dry dispatch decision is read-only and a timer cannot record human accep
   assert.notEqual(accept.status, 0);
   assert.match(accept.stderr, /Only work awaiting human inspection/);
 });
+
+test('a human note cannot mark a blocked, never-delivered job completed', () => {
+  const directory = mkdtempSync(join(tmpdir(), 'streetflux-afk-blocked-'));
+  writeFileSync(join(directory, 'state.json'), JSON.stringify({ armed: false, paused: false, phase: 'needs-human', reason: 'Existing #13 still awaits acceptance.' }));
+  const result = spawnSync(process.execPath, [main, 'accept', '--note', 'Inspected the blocker', '--state-dir', directory], { encoding: 'utf8' });
+  assert.notEqual(result.status, 0);
+  assert.equal(cli(directory, 'status').phase, 'needs-human');
+});

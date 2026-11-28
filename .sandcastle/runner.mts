@@ -5,9 +5,21 @@ import { execFile } from 'node:child_process';
 import { promisify } from 'node:util';
 import { readState, updateState } from './state.mts';
 import { assess, readQuota } from './quota.mts';
-import { runJob, implementationRole } from './sandbox.mts';
+import { runJob, implementationRole, repoRoot, SandboxSafetyError } from './sandbox.mts';
 
 const exec = promisify(execFile);
+export async function acceptDelivery(directory: string, note: string) {
+  const state = await readState(directory);
+  if (!state.job || !state.delivery || state.phase !== 'awaiting-acceptance') throw new Error('Missing delivery checkpoint.');
+  const results = await Promise.allSettled(state.job.tickets.map(number => exec(process.env.STREETFLUX_HOST_GH_BIN ?? 'gh', ['issue', 'view', String(number), '--repo', 'justinvic19/street-flux', '--json', 'state'], { timeout: 30000, windowsHide: true })));
+  if (results.some(result => result.status !== 'fulfilled' || JSON.parse(result.value.stdout).state !== 'CLOSED')) throw new Error('Every approved ticket must be reconciled as closed before recording acceptance.');
+  const head = (await exec('git', ['-C', repoRoot, 'rev-parse', state.delivery.branch], { timeout: 30000 })).stdout.trim();
+  if (head !== state.delivery.commit) throw new Error('The delivery branch changed; inspect the new commit before accepting.');
+  return updateState(directory, latest => {
+    if (latest.control !== state.control) throw new Error('User controls changed during acceptance.');
+    return { ...latest, armed: false, phase: 'completed', reason: `Human inspection of ${head}: ${note}`, control: (latest.control ?? 0) + 1 };
+  });
+}
 export async function dispatchDecision(directory: string) {
   const state = await readState(directory);
   if (state.paused || !state.armed) return { eligible: false, reason: state.paused ? 'user-paused' : 'not-armed', phase: state.phase, nextCheckAt: null };
@@ -33,7 +45,7 @@ export async function tick(directory: string) {
   const starting = await updateState(directory, latest => latest.paused || !latest.armed ? latest : ({ ...latest, phase: 'running', attempt, model: selected.model, nextCheckAt: null, reason: undefined }));
   if (starting.paused || !starting.armed) return { ran: false, reason: 'Stopped before dispatch.' };
   const controller = new AbortController();
-  let stop: 'user-paused' | 'disabled' | 'quota-waiting' | 'quota-unavailable' | 'time-limit' | undefined;
+  let stop: 'user-paused' | 'disabled' | 'quota-waiting' | 'quota-unavailable' | 'time-limit' | 'unsafe-teardown' | undefined;
   let nextCheckAt: number | null = null;
   let polling = false;
   const started = Date.now(); let lastQuota = started;
@@ -62,12 +74,15 @@ export async function tick(directory: string) {
       await access(checkpoint.sessionFilePath); sessionId = checkpoint.sessionId;
     }
   } catch (error) {
+    if (error instanceof SandboxSafetyError) stop = 'unsafe-teardown';
+    else if (stop && error !== controller.signal.reason) stop = undefined;
     await appendFile(join(directory, 'events.jsonl'), JSON.stringify({ attempt, outcome: 'fresh-handoff', reason: (error as Error).message }) + '\n', { mode: 0o600 });
   }
   try {
     const result = await runJob(state.job, directory, controller.signal, sessionId);
     const session = result.iterations.at(-1);
-    return await updateState(directory, latest => ({ ...latest, armed: false, phase: 'needs-human', sessionId: session?.sessionId, sessionFilePath: session?.sessionFilePath, reason: 'Invocation returned. Inspect its branch, actual checks and independent reviews before accepting or continuing.' }));
+    const delivery = result.stdout.includes('AFK_READY_FOR_HUMAN') ? { branch: state.job.branch, commit: (await exec('git', ['-C', repoRoot, 'rev-parse', state.job.branch], { timeout: 30000 })).stdout.trim(), logFilePath: result.logFilePath } : undefined;
+    return await updateState(directory, latest => ({ ...latest, armed: false, phase: delivery ? 'awaiting-acceptance' : 'needs-human', delivery, sessionId: session?.sessionId, sessionFilePath: session?.sessionFilePath, reason: 'Invocation returned. Inspect its branch, actual checks and independent reviews before accepting or continuing; a completion marker alone proves no delivery.' }));
   } catch (error) {
     await appendFile(join(directory, 'events.jsonl'), JSON.stringify({ attempt, at: new Date().toISOString(), outcome: stop ?? 'failed', error: (error as Error).message }) + '\n', { mode: 0o600 });
     return await updateState(directory, latest => ({ ...latest,

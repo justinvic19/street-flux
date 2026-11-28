@@ -9,7 +9,7 @@ import { homedir } from 'node:os';
 import { join, basename } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { assess, readQuota } from './quota.mts';
-import type { Job } from './state.mts';
+import { retainWorkerLock, type Job } from './state.mts';
 
 const exec = promisify(execFile);
 export const repoRoot = fileURLToPath(new URL('../', import.meta.url));
@@ -18,10 +18,24 @@ const ghBinary = process.env.STREETFLUX_HOST_GH_BIN ?? 'gh';
 const roles = ['streetflux_explorer', 'streetflux_implementer', 'streetflux_reviewer'] as const;
 type Effort = 'low' | 'medium' | 'high' | 'xhigh' | 'max';
 type Role = { model: string; effort: Effort };
+export class SandboxSafetyError extends Error {}
 export type Receipt = { ready: boolean; fingerprint: string; checkedAt: string; branch: string; checks: Record<string, unknown>; sessionId?: string; preservedWorktreePath?: string };
 
 async function host(command: string, args: string[]) {
   return (await exec(command, args, { cwd: repoRoot, windowsHide: true, timeout: 30000, maxBuffer: 4 * 1024 * 1024 })).stdout.trim();
+}
+async function noActiveSandbox(knownId?: string) {
+  try {
+    if (knownId) {
+      const running = (await host('docker', ['ps', '--format', '{{.Names}}'])).split('\n');
+      if (running.includes(knownId)) throw new Error(`Owned AFK container still running: ${knownId}`);
+    }
+    const active = await host('docker', ['ps', '--filter', 'ancestor=streetflux-afk:0.1', '--format', '{{.Names}}']);
+    if (active) throw new Error(`AFK containers still running: ${active}`);
+  } catch (error) {
+    await retainWorkerLock((error as Error).message);
+    throw new SandboxSafetyError('Cannot verify that the previous AFK container stopped. Worker lock retained; inspect Docker before continuing.', { cause: error });
+  }
 }
 async function role(job: Job, name: typeof roles[number]): Promise<Role> {
   const document = parse(await readFile(join(job.contextRoot, '.codex/agents', `${name}.toml`), 'utf8'));
@@ -47,6 +61,7 @@ async function open(job: Job, directory: string, branch: string, failSetup = fal
   await writeFile(join(context, 'model-routing.md'), await readFile(join(job.contextRoot, 'docs/agents/model-routing.md')));
   const token = await host(ghBinary, ['auth', 'token']);
   if (!token) throw new Error('GitHub authentication is unavailable.');
+  await noActiveSandbox();
   const worktree = await createWorktree({ branchStrategy: { type: 'branch', branch, baseBranch: job.base }, cwd: repoRoot });
   try {
     await host('git', ['-C', worktree.worktreePath, 'merge-base', '--is-ancestor', job.base, 'HEAD']);
@@ -59,9 +74,16 @@ async function open(job: Job, directory: string, branch: string, failSetup = fal
     hooks: { sandbox: { onSandboxReady: [
       { command: 'mkdir -p "$HOME/.codex/agents" && install -m 600 /home/agent/host-auth.json "$HOME/.codex/auth.json" && cp /home/agent/streetflux-context/streetflux_*.toml "$HOME/.codex/agents/" && printf "%s\\n" "For authorised task routing, read /home/agent/streetflux-context/model-routing.md. Follow project AGENTS.md and unchanged upstream skills. Human acceptance before main merge is required." > "$HOME/.codex/AGENTS.md"' + (failSetup ? ' && false' : '') },
     ] } },
-  }); } catch (error) { await worktree.close(); throw error; }
+  }); } catch (error) { await noActiveSandbox(); await worktree.close(); throw error; }
   const closeSandbox = sandbox.close.bind(sandbox);
-  sandbox.close = async () => { await closeSandbox(); return worktree.close(); };
+  sandbox.close = async () => {
+    let failure: unknown;
+    try { await closeSandbox(); } catch (error) { failure = error; }
+    await noActiveSandbox(sandbox.sandboxId);
+    const result = await worktree.close();
+    if (failure) throw failure;
+    return result;
+  };
   await writeFile(join(directory, 'active-sandbox.json'), JSON.stringify({ id: sandbox.sandboxId, branch, worktreePath: sandbox.worktreePath, ownerPid: process.pid }, null, 2), { mode: 0o600 });
   return sandbox;
 }
@@ -188,6 +210,8 @@ export async function probe(job: Job, directory: string, signal: AbortSignal): P
     const resumed = await sandbox.run({ agent: provider(selected, directory), signal, resumeSession: recoveredSession, maxIterations: 1, logging: { type: 'file', path: join(directory, 'resume.log') }, prompt: 'This is the continuation of the compatibility probe. Read afk-interruption-checkpoint.txt. If it contains AFK_CHECKPOINT, report AFK_RESUME_OK. Do not edit files or run reviews again.' });
     if (!resumed.stdout.includes('AFK_RESUME_OK')) throw new Error('Captured-session resumption was not demonstrated.');
     checks.recovery = recoveredSession === interruptedSession ? 'interrupted-session-plus-preserved-worktree' : 'last-captured-session-plus-preserved-worktree';
+    await sandbox.close(); closed = true;
+    signal.throwIfAborted();
     const after = await fingerprint(job);
     if (before !== after) throw new Error('Harness configuration changed during the probe.');
     const receipt: Receipt = { ready: true, fingerprint: after, checkedAt: new Date().toISOString(), branch, sessionId: session.sessionId, checks };

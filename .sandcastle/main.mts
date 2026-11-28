@@ -28,10 +28,10 @@ async function main() {
     case 'accept': {
       const release = await workerLock(directory);
       try {
-        return await updateState(directory, state => {
-          if (state.phase !== 'needs-human' || !values.note?.trim()) throw new Error('Only work awaiting human inspection can be accepted, with --note describing that inspection.');
-          return { ...state, armed: false, phase: 'completed', reason: `Human inspection recorded: ${values.note.trim()}`, control: (state.control ?? 0) + 1 };
-        });
+        const locked = await readState(directory);
+        if (locked.phase !== 'awaiting-acceptance' || !locked.delivery || !values.note?.trim()) throw new Error('Only work awaiting human inspection with a delivery checkpoint can be accepted, with --note describing that inspection.');
+        const { acceptDelivery } = await import('./runner.mts');
+        return await acceptDelivery(directory, values.note.trim());
       } finally { await release(); }
     }
     case 'plan': {
@@ -66,7 +66,7 @@ async function main() {
         const locked = await readState(directory);
         if (!locked.job) throw new Error('Missing approved job.');
         await ready(locked.job);
-        if (['needs-human', 'completed', 'failed'].includes(locked.phase)) throw new Error('Inspect and reconfigure the stopped job before arming again.');
+        if (['needs-human', 'awaiting-acceptance', 'completed', 'failed'].includes(locked.phase)) throw new Error('Inspect and reconfigure the stopped job before arming again.');
         if (!assess(await readQuota()).eligible) throw new Error('Live subscription quota is unavailable or reserved.');
         return await updateState(directory, state => {
           if (state.control !== locked.control) throw new Error('User controls changed during arming; runner remains unarmed.');

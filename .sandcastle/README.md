@@ -31,6 +31,7 @@ For direct WSL use, the equivalent environment variables are `STREETFLUX_CODEX_B
 | Command | Effect |
 | --- | --- |
 | `status` | Read saved status; never starts an agent. |
+| `plan` | Read-only dispatch decision including scope/readiness, pause, quota and the existing #13 blocker when armed. |
 | `quota` | Read live subscription allowance and the dispatch decision. |
 | `configure --spec 12 --base aae146a --context-root /mnt/c/Code/street-flux` | Set the approved scope; leave it unarmed and retain a user pause. |
 | `probe` | Run real authentication, skills, application tests/browser checks, routed fresh reviews and recovery checks on a disposable named branch. Uses subscription quota. Disable and resume first. |
@@ -40,6 +41,7 @@ For direct WSL use, the equivalent environment variables are `STREETFLUX_CODEX_B
 | `pause` | Persist a pause; a running job observes it approximately every two seconds. |
 | `resume` | Clear only the user-pause flag. Does not arm, accept work or clear material blockers. |
 | `disable` | Disarm; an active job observes it and stops. |
+| `accept --note "Inspection details"` | Record human acceptance only for a returned delivery candidate, unchanged branch commit and all three reconciled tickets. Never accepts a blocker or merges anything. |
 
 Windows Task Scheduler can invoke the wrapper every ten minutes. `powershell -File .sandcastle/schedule.ps1 register` requires matching readiness and registers an **initially disabled**, current-user, least-privilege task. After explicitly arming/resuming, use `enable`. `disable` disarms and disables that task; `remove` disarms and removes only the owned task. It refuses to overwrite an unrelated task. The owner must remain logged in and the laptop awake, with Docker available. No password, automatic login or wake timer is configured.
 
@@ -47,11 +49,11 @@ Windows Task Scheduler can invoke the wrapper every ten minutes. `powershell -Fi
 
 The five-hour reserve is **15%**: 85% used or more blocks dispatch. Weekly exhaustion also blocks. Unknown windows, account type, allowance or errors never authorise inference. Quota waits use the latest blocking reset timestamp plus 30 seconds; a later timer tick rechecks actual quota. No paid fallback or automatic reset redemption exists. During a job, quota is checked roughly every minute; in-flight work and other sessions can overshoot the reserve. This is a checkpoint policy, not a billing ceiling.
 
-Only quota waits automatically retry. A user pause survives ticks. Normal agent return, a time limit, an unresolved decision or a failure stops for inspection. A completion phrase never establishes verified delivery or human acceptance. Review the branch, actual check results and independent review reports before continuing or merging. No push, deployment or main merge is authorised.
+Only quota waits automatically retry. A user pause survives ticks. Normal agent return, a time limit, an unresolved decision or a failure stops for inspection. A reported delivery records its branch commit as `awaiting-acceptance`; other stops are `needs-human` or `failed`. A completion phrase never establishes verified delivery or human acceptance. Review the branch, actual check results and independent review reports before explicitly recording acceptance or merging. `completed` records that human action. No push, deployment or main merge is authorised.
 
-Private `runtime/` holds state, attempt/model/session identities, logs and a branch/worktree checkpoint. Sandcastle preserves dirty worktrees and named branches. A usable captured session may resume; otherwise the next quota retry inspects preserved work and makes a fresh handoff. The readiness experiment proves resuming the **last successfully captured session** after an interrupted run; it does not prove that every interruption captures that interrupted conversation.
+Private `runtime/` holds state, attempt/model/session identities, logs and a job-matched branch/worktree checkpoint. The public Worktree API preserves dirty work even when sandbox setup fails. A usable interrupted conversation is captured using Sandcastle's public session-transfer utility and consumed by the next quota retry. If capture is unavailable, the retry inspects preserved work and makes a fresh handoff. The probe records whether it resumed the interrupted conversation or the last successfully captured session; it does not prove capture succeeds for every interruption.
 
-The exclusive worker lock is deliberately not reclaimed automatically after a crash: a Docker agent might still be alive. Inspect `worker.json` and `active-sandbox.json`, the controller PID, Docker container and branch/worktree first. Stop any surviving owned container, then remove only the stale lock. A saved `running` phase subsequently stops for human inspection. Never delete worktrees or reset branches to recover. Short metadata-lock leftovers also require inspection.
+The exclusive worker lock lives in the controller's canonical `runtime/`, independent of `--state-dir`. It is deliberately not reclaimed automatically after a crash: a Docker agent might still be alive. Teardown checks Docker after SDK cleanup. An inaccessible engine or surviving AFK container retains the lock and writes `unsafe-sandbox.json`; it cannot trigger a quota retry. Inspect those files and the recorded `active-sandbox.json`, controller PID, container and branch/worktree first. Stop any surviving owned container, verify Docker is reachable and no owned writer remains, then remove only the stale lock and safety marker. A saved `running` phase subsequently stops for human inspection. Never delete worktrees or reset branches to recover. Short metadata-lock leftovers also require inspection.
 
 ## Verification
 
