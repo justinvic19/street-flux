@@ -70,4 +70,6 @@ Harness setup through Phase 4 is committed. The user accepted the [first local p
 
 ## Verification
 
+The separate, gated AFK development runner is documented in [`.sandcastle/README.md`](.sandcastle/README.md). It is unrelated to the application's agenda-checking schedule and is unarmed by default.
+
 Run `python scripts/check_harness.py` to check local file links in authored repository Markdown. It does not validate heading anchors, plugin installation/discovery/execution, or the application. Vendored skill hash checks are retired. This environment has neither `python` nor `py`; the migration record distinguishes the unrun Python command from supplementary link checks and application results.

@@ -1,0 +1,48 @@
+import { readFile, writeFile, mkdir, rename, rm, rmdir } from 'node:fs/promises';
+import { join } from 'node:path';
+import { randomUUID } from 'node:crypto';
+import { setTimeout } from 'node:timers/promises';
+
+export type Job = { spec: 12; tickets: number[]; base: string; branch: string; contextRoot: string };
+export type State = {
+  armed: boolean; paused: boolean; phase: string; job?: Job;
+  attempt?: string; model?: string; sessionId?: string; sessionFilePath?: string;
+  nextCheckAt?: number | null; reason?: string; lastError?: string;
+};
+export async function readState(directory: string): Promise<State> {
+  try { return JSON.parse(await readFile(join(directory, 'state.json'), 'utf8')); }
+  catch (error) {
+    if ((error as NodeJS.ErrnoException).code !== 'ENOENT') throw error;
+    return { armed: false, paused: false, phase: 'unconfigured' };
+  }
+}
+// Short metadata transactions never hold the worker lock: pause remains available during a run.
+export async function updateState(directory: string, change: (state: State) => State) {
+  await mkdir(directory, { recursive: true });
+  const lock = join(directory, 'metadata.lock');
+  for (let tries = 0; ; tries++) {
+    try { await mkdir(lock); break; }
+    catch (error) {
+      if ((error as NodeJS.ErrnoException).code !== 'EEXIST' || tries >= 40) throw new Error('State is busy; retry. A leftover metadata.lock requires inspection.', { cause: error });
+      await setTimeout(25);
+    }
+  }
+  try {
+    const value = change(await readState(directory));
+    const temporary = join(directory, `state-${randomUUID()}.tmp`);
+    await writeFile(temporary, JSON.stringify(value, null, 2), { flag: 'wx', mode: 0o600 });
+    await rename(temporary, join(directory, 'state.json'));
+    return value;
+  } finally { await rmdir(lock); }
+}
+export async function workerLock(directory: string) {
+  await mkdir(directory, { recursive: true });
+  const path = join(directory, 'worker.json');
+  try { await writeFile(path, JSON.stringify({ pid: process.pid, at: new Date().toISOString() }), { flag: 'wx', mode: 0o600 }); }
+  catch (error) {
+    if ((error as NodeJS.ErrnoException).code !== 'EEXIST') throw error;
+    // A dead controller can leave a live Docker child. Never reclaim automatically.
+    throw new Error('A worker lock already exists. Inspect the owner and sandbox before explicit recovery.', { cause: error });
+  }
+  return async () => { await rm(path); };
+}

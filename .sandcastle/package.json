@@ -1,0 +1,20 @@
+{
+  "name": "streetflux-afk-harness",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "test": "node --test tests/cli.test.mts",
+    "typecheck": "tsc -p tsconfig.json"
+  },
+  "engines": {
+    "node": ">=24.19.0 <25"
+  },
+  "dependencies": {
+    "@ai-hero/sandcastle": "0.14.1",
+    "smol-toml": "1.9.1"
+  },
+  "devDependencies": {
+    "@types/node": "26.6.6",
+    "typescript": "6.0.3"
+  }
+}
