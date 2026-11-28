@@ -74,16 +74,18 @@ export async function tick(directory: string) {
       await access(checkpoint.sessionFilePath); sessionId = checkpoint.sessionId;
     }
   } catch (error) {
-    if (error instanceof SandboxSafetyError) stop = 'unsafe-teardown';
-    else if (stop && error !== controller.signal.reason) stop = undefined;
     await appendFile(join(directory, 'events.jsonl'), JSON.stringify({ attempt, outcome: 'fresh-handoff', reason: (error as Error).message }) + '\n', { mode: 0o600 });
   }
   try {
     const result = await runJob(state.job, directory, controller.signal, sessionId);
     const session = result.iterations.at(-1);
-    const delivery = result.stdout.includes('AFK_READY_FOR_HUMAN') ? { branch: state.job.branch, commit: (await exec('git', ['-C', repoRoot, 'rev-parse', state.job.branch], { timeout: 30000 })).stdout.trim(), logFilePath: result.logFilePath } : undefined;
+    const completion = /^AFK_READY_FOR_HUMAN afk\/spec-12 ([a-f0-9]{40})$/.exec(result.stdout.trim().split('\n').at(-1) ?? '');
+    const head = (await exec('git', ['-C', repoRoot, 'rev-parse', state.job.branch], { timeout: 30000 })).stdout.trim();
+    const delivery = completion?.[1] === head ? { branch: state.job.branch, commit: head, logFilePath: result.logFilePath } : undefined;
     return await updateState(directory, latest => ({ ...latest, armed: false, phase: delivery ? 'awaiting-acceptance' : 'needs-human', delivery, sessionId: session?.sessionId, sessionFilePath: session?.sessionFilePath, reason: 'Invocation returned. Inspect its branch, actual checks and independent reviews before accepting or continuing; a completion marker alone proves no delivery.' }));
   } catch (error) {
+    if (error instanceof SandboxSafetyError) stop = 'unsafe-teardown';
+    else if (stop && error !== controller.signal.reason) stop = undefined;
     await appendFile(join(directory, 'events.jsonl'), JSON.stringify({ attempt, at: new Date().toISOString(), outcome: stop ?? 'failed', error: (error as Error).message }) + '\n', { mode: 0o600 });
     return await updateState(directory, latest => ({ ...latest,
       armed: stop === 'quota-waiting' ? latest.armed : false,
