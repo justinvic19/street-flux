@@ -3,20 +3,27 @@ import type { ReactNode } from 'react';
 import { explore, formatDate } from '../exploration';
 import type { Catalogue } from '../catalogue';
 import type { Entry } from '../exploration';
+import { matchLabel, observationName } from '../exploration/agenda-observations';
+import type { DiscoveryDisplay } from '../exploration/agenda-observations';
+import { AgendaCheck, ObservationDetail } from './AgendaEvidence';
 import type { MapConfig } from './MapView';
 
 const MapView = lazy(() => import('./MapView'));
+const noObservations = [] as NonNullable<DiscoveryDisplay['observations']>['records'];
 class MapFailure extends Component<{ children: ReactNode }, { failed: boolean }> {
   state = { failed: false };
   static getDerivedStateFromError() { return { failed: true }; }
   render() { return this.state.failed ? <p role="status" className="map-fallback">Map unavailable. All changes, evidence and participation links are available in the list.</p> : this.props.children; }
 }
 
-export function Explorer({ catalogue, locationId, asOfDate, mapConfig }: { catalogue: Catalogue; locationId: string; asOfDate: string; mapConfig: MapConfig }) {
+export function Explorer({ catalogue, locationId, asOfDate, mapConfig, discovery, discoveryUnavailable }: { catalogue: Catalogue; locationId: string; asOfDate: string; mapConfig: MapConfig; discovery?: DiscoveryDisplay; discoveryUnavailable?: boolean }) {
   const model = useMemo(() => explore(catalogue, { locationId, selectedId: null, asOfDate }), [catalogue, locationId, asOfDate]);
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const select = useCallback((id: string) => setSelectedId(id), []);
   const selected = model.entries.find(e => e.id === selectedId);
+  const observations = discovery?.observations?.records ?? noObservations;
+  const selectedObservation = observations.find(record => record.id === selectedId);
+  const selectedName = selected?.name ?? (selectedObservation && observationName(selectedObservation));
   if (!model.location) return <main><h1>Location unavailable</h1><p>No catalogue is available for this location.</p></main>;
   return <>
     <a className="skip-link" href="#changes">Skip to changes</a>
@@ -27,10 +34,12 @@ export function Explorer({ catalogue, locationId, asOfDate, mapConfig }: { catal
         <h1 id="page-title">See what could change.</h1>
         <p className="lede">Explore proposals and early ideas for {model.location.name} town centre. Find what is known, what is uncertain, and where your voice can help.</p>
         <p className="coverage">{model.location.coverage}</p>
+        {discovery && <AgendaCheck discovery={discovery} />}
+        {discoveryUnavailable && <p role="status">Saved committee observations are unavailable. Curated places are available below.</p>}
       </section>
       <div className="exploration-grid">
         <section id="changes" aria-labelledby="changes-title" className="change-list">
-          <div className="section-heading"><h2 id="changes-title">Choose a change</h2><span>{model.entries.length} places</span></div>
+          <div className="section-heading"><h2 id="changes-title">Choose a change</h2><span>{model.entries.length} {observations.length ? 'curated places' : 'places'}</span></div>
           <ul>{model.entries.map((entry, i) => <li key={entry.id}>
             <button className={`change-card ${selectedId === entry.id ? 'is-selected' : ''}`} aria-label={entry.name} aria-pressed={selectedId === entry.id} aria-controls="selected-change" onClick={() => select(entry.id)}>
               <span className="card-heading"><span className="place-number">{i + 1}</span><strong>{entry.name}</strong></span>
@@ -39,20 +48,29 @@ export function Explorer({ catalogue, locationId, asOfDate, mapConfig }: { catal
               <span>{entry.timingLabel}</span>
               <span className="geometry-label">{entry.geometryLabel}{selectedId === entry.id ? ' · Selected' : ''}</span>
             </button>
+          </li>)}{observations.map((record, i) => <li key={record.id}>
+            <button className={`change-card ${selectedId === record.id ? 'is-selected' : ''}`} aria-label={observationName(record)} aria-pressed={selectedId === record.id} aria-controls="selected-change" onClick={() => select(record.id)}>
+              <span className="card-heading"><span className="place-number">{model.entries.length + i + 1}</span><strong>{observationName(record)}</strong></span>
+              <span className="kind">Automatically discovered application observation</span>
+              <span>Committee meeting {formatDate(record.meetingDate)}</span>
+              <span className="geometry-label">{matchLabel(record)}{selectedId === record.id ? ' · Selected' : ''}</span>
+            </button>
           </li>)}</ul>
-          {selected && <a className="selected-evidence-link" href="#selected-change">Read {selected.name} evidence ↓</a>}
+          {selectedName && <a className="selected-evidence-link" href="#selected-change">Read {selectedName} evidence ↓</a>}
         </section>
         <section aria-labelledby="map-title" className="map-section">
           <div className="section-heading"><h2 id="map-title">Where change is being considered</h2><span aria-label="North is up">N ↑</span></div>
-          <div className="map-frame"><MapFailure><Suspense fallback={<p>Loading map… The list is ready to use.</p>}><MapView entries={model.entries} selectedId={selectedId} config={mapConfig} onSelect={select} /></Suspense></MapFailure></div>
-          <div className="legend"><span><i className="swatch" />Delivery unverified</span><span><i className="swatch strong" />Work reported (dated)</span></div>
+          <div className="map-frame"><MapFailure><Suspense fallback={<p>Loading map… The list is ready to use.</p>}><MapView entries={model.entries} observations={observations} selectedId={selectedId} config={mapConfig} onSelect={select} /></Suspense></MapFailure></div>
+          <div className="legend"><span><i className="swatch" />Delivery unverified</span><span><i className="swatch strong" />Work reported (dated)</span>{observations.length > 0 && <span><i className="swatch reference-swatch" />Existing reference from an agenda match</span>}</div>
           <p className="map-note">Dashed shapes are approximate locations, not site, demolition or impact boundaries. Numbers match the list. Dark outline = selected. Corridor width is a screen symbol, not an affected area.</p>
           <p className="map-note">Sparse existing-place reference, checked {formatDate(mapConfig.checked)}. No live basemap. <a href={mapConfig.referenceDownload} download="reading-reference.geojson">Reference GeoJSON</a> · <a href={mapConfig.indicativeDownload} download="reading-indicative-geometry.geojson">Indicative GeoJSON</a> · <a href="https://opendatacommons.org/licenses/odbl/1-0/">ODbL 1.0</a></p>
         </section>
       </div>
-      <p className="selection-announcement" role="status" aria-live="polite">{model.entries.length} changes. {selected ? `Selected: ${selected.name}. Evidence below.` : 'Select a place to explore its evidence.'}</p>
+      <p className="selection-announcement" role="status" aria-live="polite">{model.entries.length + observations.length} changes. {selectedName ? `Selected: ${selectedName}. Evidence below.` : 'Select a place to explore its evidence.'}</p>
       <section id="selected-change" aria-label="Selected change" className="selected-detail">
-        {selected ? <Detail entry={selected} sources={model.sources} /> : <div className="empty-detail"><p className="eyebrow">Start with somewhere you know</p><h2>Every possible change has a story.</h2><p>Choose a place from the list or map to explore its evidence, history and official participation routes.</p></div>}
+        {selected ? <Detail entry={selected} sources={model.sources} /> : selectedObservation && discovery?.observations
+          ? <ObservationDetail record={selectedObservation} osm={discovery.observations.osm} />
+          : <div className="empty-detail"><p className="eyebrow">Start with somewhere you know</p><h2>Every possible change has a story.</h2><p>Choose a place from the list or map to explore its evidence, history and official participation routes.</p></div>}
       </section>
     </main>
     <footer><strong>StreetFlux</strong><p>Independent, approximate representation. Not an official council service or a prediction of what will happen. Source claims retain their check dates; this page does not provide live status.</p><p>Viewing date: {formatDate(asOfDate)} · StreetFlux collects no comments.</p><a href="/THIRD_PARTY_NOTICES.txt">Software notices</a></footer>

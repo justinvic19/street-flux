@@ -106,3 +106,13 @@ footer p { max-width: 850px; }
   .map-reset, .map-zoom-selection { position: static; display: block; width: calc(100% - 20px); margin: 10px; }
 }
 @media (prefers-reduced-motion: reduce) { *, *::before, *::after { scroll-behavior: auto !important; transition: none !important; } }
+
+.agenda-check { margin-block-start: 1.25rem; padding-block: .7rem; border-block: 1px solid #c8d4d1; }
+.agenda-check h2 { font-size: 1.1rem; margin: 0; }
+.agenda-check p { margin-block: .45rem; }
+.agenda-check details, .agenda-dates { margin-block: .75rem; }
+.agenda-dates dt { font-weight: 650; }
+.agenda-dates dd { margin: 0 0 .65rem; }
+.reference-swatch { border: 2px dotted #745327; background: #e6d2a5; }
+.observation-reference { cursor: pointer; }
+.observation-reference:focus, .observation-reference.selected-shape { stroke: #321f08; stroke-width: 5px; }

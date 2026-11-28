@@ -19,7 +19,8 @@
     "validate:data": "node scripts/validate-data.ts",
     "build": "npm run validate:data && npm run typecheck && npm run notices && vite build",
     "notices": "node scripts/write-notices.mjs",
-    "preview": "vite preview --host 127.0.0.1"
+    "preview": "vite preview --host 127.0.0.1",
+    "check:reading-agenda": "node scripts/check-reading-agenda.ts"
   },
   "dependencies": {
     "@turf/boolean-point-in-polygon": "7.4.0",
@@ -41,6 +42,7 @@
     "@vitejs/plugin-react": "6.2.0",
     "eslint": "10.14.0",
     "eslint-plugin-react-hooks": "7.1.1",
+    "osm-pbf-parser-node": "1.1.4",
     "typescript": "6.0.3",
     "typescript-eslint": "8.72.1",
     "vite": "8.3.5",

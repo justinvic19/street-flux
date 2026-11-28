@@ -2,8 +2,10 @@ import { useEffect, useRef, useState } from 'react';
 import L from 'leaflet';
 import { booleanPointInPolygon } from '@turf/boolean-point-in-polygon';
 import 'leaflet/dist/leaflet.css';
-import type { FeatureCollection, LineString, Polygon } from 'geojson';
+import type { FeatureCollection, LineString, Point, Polygon } from 'geojson';
 import type { Entry } from '../exploration';
+import { matchLabel, observationName } from '../exploration/agenda-observations';
+import type { AgendaObservation } from '../exploration/agenda-observations';
 
 export type MapConfig = {
   reference: FeatureCollection<LineString | Polygon>;
@@ -13,22 +15,42 @@ export type MapConfig = {
   labelDirections?: { [id: string]: 'left' | 'right' | 'top' | 'bottom' };
   referenceLabels?: string[];
 };
-type Props = { entries: Entry[]; selectedId: string | null; config: MapConfig; onSelect: (id: string) => void };
+type Props = { entries: Entry[]; observations: AgendaObservation[]; selectedId: string | null; config: MapConfig; onSelect: (id: string) => void };
+type MapPart = { shape: Point | LineString | Polygon; showLabel: boolean };
+type MapEntry = { id: string; name: string; geometryLabel: string; deliveryEmphasis: boolean; reference: boolean; parts: MapPart[] };
+type Path = { id: string; layer: L.GeoJSON; element: Element };
 
-export default function MapView({ entries, selectedId, config, onSelect }: Props) {
+export default function MapView({ entries, observations, selectedId, config, onSelect }: Props) {
   const host = useRef<HTMLDivElement>(null);
-  const paths = useRef(new Map<string, { layer: L.GeoJSON; element: Element }>());
+  const paths = useRef<Path[]>([]);
   const mapRef = useRef<L.Map | null>(null);
-  const [candidates, setCandidates] = useState<Entry[]>([]);
+  const overview = useRef<L.LatLngBounds | null>(null);
+  const [candidates, setCandidates] = useState<MapEntry[]>([]);
   const candidatePanel = useRef<HTMLDivElement>(null);
   useEffect(() => { if (candidates.length) candidatePanel.current?.querySelector('button')?.focus(); }, [candidates]);
   useEffect(() => {
     const bounds = (value: MapConfig['bounds']) => L.latLngBounds(value.map(([lng, lat]) => L.latLng(lat, lng)));
-    const map = L.map(host.current!, { zoomControl: true, scrollWheelZoom: false, minZoom: 14, maxZoom: 19, zoomSnap: .25, maxBounds: bounds(config.navigationBounds), maxBoundsViscosity: 1, zoomAnimation: false, fadeAnimation: false });
+    const mappedEntries: MapEntry[] = [
+      ...entries.map(entry => ({ id: entry.id, name: entry.name, geometryLabel: entry.geometryLabel, deliveryEmphasis: entry.deliveryEmphasis,
+        reference: false, parts: entry.record.geometry ? [{ shape: entry.record.geometry.shape, showLabel: true }] : [] })),
+      ...observations.map(record => ({ id: record.id, name: observationName(record), geometryLabel: matchLabel(record), deliveryEmphasis: false,
+        reference: true, parts: record.match.features.map((feature, index) => ({ shape: feature.geometry,
+          showLabel: record.match.state === 'possible' ? Boolean(feature.properties.candidateId) : index === 0 })) })),
+    ];
+    const referenceShapes = observations.flatMap(record => record.match.features);
+    const displayBounds = bounds(config.bounds);
+    const navigationBounds = bounds(config.navigationBounds);
+    if (referenceShapes.length) {
+      const referenceBounds = L.geoJSON(referenceShapes).getBounds();
+      displayBounds.extend(referenceBounds);
+      navigationBounds.extend(displayBounds.pad(.2));
+    }
+    overview.current = displayBounds;
+    const map = L.map(host.current!, { zoomControl: true, scrollWheelZoom: false, minZoom: referenceShapes.length ? 11 : 14, maxZoom: 19, zoomSnap: .25, maxBounds: navigationBounds, maxBoundsViscosity: 1, zoomAnimation: false, fadeAnimation: false });
     mapRef.current = map;
     map.attributionControl.setPrefix(false);
     map.attributionControl.addAttribution('© <a href="https://www.openstreetmap.org/copyright">OpenStreetMap contributors</a>');
-    map.fitBounds(bounds(config.bounds), { padding: [30, 35] });
+    map.fitBounds(displayBounds, { padding: [30, 35] });
     L.geoJSON(config.reference, { interactive: false, style: feature => ({ color: '#a4b3b8', weight: feature?.geometry.type === 'LineString' ? 3 : 1.5, fillColor: '#e5e9e7', fillOpacity: 1 }) }).addTo(map);
     // Name each distinct reference feature once; labels describe existing context only.
     const named = new Set<string>();
@@ -40,31 +62,32 @@ export default function MapView({ entries, selectedId, config, onSelect }: Props
       const label = document.createElement('span'); label.textContent = name;
       L.tooltip({ permanent: true, direction: feature.geometry.type === 'Polygon' ? 'bottom' : 'top', className: 'reference-label' }).setLatLng(group.getBounds().getCenter()).setContent(label).addTo(map);
     }
-    for (const entry of entries) {
-      const geometry = entry.record.geometry;
-      if (!geometry) continue;
-      if (geometry.shape.type === 'LineString') L.geoJSON(geometry.shape, { interactive: false, style: { color: '#466773', weight: 17, dashArray: '10 7', lineCap: 'butt', opacity: 1 } }).addTo(map);
-      const layer = L.geoJSON(geometry.shape, { style: {
-        color: geometry.shape.type === 'LineString' ? (entry.deliveryEmphasis ? '#286576' : '#dce9ec') : '#466773', weight: geometry.shape.type === 'LineString' ? 13 : 2,
+    const intersects = (shape: MapPart['shape'], latlng: L.LatLng) => {
+      if (shape.type === 'Polygon') return booleanPointInPolygon([latlng.lng, latlng.lat], shape);
+      const point = map.latLngToLayerPoint(latlng);
+      const pixel = ([lng, lat]: number[]) => map.latLngToLayerPoint([lat, lng]);
+      if (shape.type === 'Point') return point.distanceTo(pixel(shape.coordinates)) <= 10;
+      return shape.coordinates.slice(1).some((end, i) => L.LineUtil.pointToSegmentDistance(point, pixel(shape.coordinates[i]), pixel(end)) <= 10);
+    };
+    for (const [index, entry] of mappedEntries.entries()) for (const { shape, showLabel } of entry.parts) {
+      if (!entry.reference && shape.type === 'LineString') L.geoJSON(shape, { interactive: false, style: { color: '#466773', weight: 17, dashArray: '10 7', lineCap: 'butt', opacity: 1 } }).addTo(map);
+      const referenceStyle: L.PathOptions = { color: '#745327', weight: shape.type === 'LineString' ? 6 : 3, fillColor: '#e6d2a5', fillOpacity: .5, dashArray: '3 5', className: 'observation-reference' };
+      const layer = L.geoJSON(shape, { pointToLayer: (_, position) => L.circleMarker(position, { radius: 8 }), style: entry.reference ? referenceStyle : {
+        color: shape.type === 'LineString' ? (entry.deliveryEmphasis ? '#286576' : '#dce9ec') : '#466773', weight: shape.type === 'LineString' ? 13 : 2,
         fillColor: entry.deliveryEmphasis ? '#286576' : '#dce9ec', fillOpacity: 1,
-        opacity: 1, dashArray: geometry.shape.type === 'LineString' ? undefined : '6 5', className: `proposal-shape ${geometry.shape.type === 'LineString' ? 'corridor' : ''}`,
+        opacity: 1, dashArray: shape.type === 'LineString' ? undefined : '6 5', className: `proposal-shape ${shape.type === 'LineString' ? 'corridor' : ''}`,
       } }).addTo(map);
-      const label = document.createElement('span');
-      const title = document.createElement('strong'); title.textContent = `${entries.indexOf(entry) + 1} ${entry.name}`;
-      const subtitle = document.createElement('span'); subtitle.textContent = entry.geometryLabel;
-      const full = document.createElement('span'); full.className = 'map-full-label'; full.append(title, document.createElement('br'), subtitle);
-      const short = document.createElement('strong'); short.className = 'map-short-label'; short.textContent = String(entries.indexOf(entry) + 1);
-      label.append(full, short);
-      layer.bindTooltip(label, { permanent: true, direction: config.labelDirections?.[entry.id] ?? 'top', className: 'proposal-label', offset: [0, -3] });
+      if (showLabel) {
+        const label = document.createElement('span');
+        const title = document.createElement('strong'); title.textContent = `${index + 1} ${entry.name}`;
+        const subtitle = document.createElement('span'); subtitle.textContent = entry.geometryLabel;
+        const full = document.createElement('span'); full.className = 'map-full-label'; full.append(title, document.createElement('br'), subtitle);
+        const short = document.createElement('strong'); short.className = 'map-short-label'; short.textContent = String(index + 1);
+        label.append(full, short);
+        layer.bindTooltip(label, { permanent: true, direction: config.labelDirections?.[entry.id] ?? 'top', className: 'proposal-label', offset: [0, -3] });
+      }
       layer.on('click', (event: L.LeafletMouseEvent) => {
-        const hit = entries.filter(candidate => {
-          const shape = candidate.record.geometry?.shape;
-          if (!shape) return false;
-          if (shape.type === 'Polygon') return booleanPointInPolygon([event.latlng.lng, event.latlng.lat], shape);
-          const point = map.latLngToLayerPoint(event.latlng);
-          return shape.coordinates.slice(1).some((end, i) => L.LineUtil.pointToSegmentDistance(point,
-            map.latLngToLayerPoint([shape.coordinates[i][1], shape.coordinates[i][0]]), map.latLngToLayerPoint([end[1], end[0]])) <= 10);
-        });
+        const hit = mappedEntries.filter(candidate => candidate.id === entry.id || candidate.parts.some(part => intersects(part.shape, event.latlng)));
         if (hit.length > 1) setCandidates(hit);
         else { setCandidates([]); onSelect(entry.id); }
       });
@@ -78,39 +101,39 @@ export default function MapView({ entries, selectedId, config, onSelect }: Props
           const key = (event as KeyboardEvent).key;
           if (key === 'Enter' || key === ' ') { event.preventDefault(); event.stopPropagation(); onSelect(entry.id); }
         });
-        paths.current.set(entry.id, { layer, element });
+        paths.current.push({ id: entry.id, layer, element });
       });
     }
     const observer = new ResizeObserver(() => {
       map.invalidateSize({ pan: false });
-      map.fitBounds(bounds(config.bounds), { padding: [30, 35], animate: false });
+      map.fitBounds(displayBounds, { padding: [30, 35], animate: false });
       const compact = map.getSize().x < 500;
       host.current?.classList.toggle('compact-map', compact);
-      for (const [id, { layer }] of paths.current) {
+      for (const { id, layer } of paths.current) {
         const tooltip = layer.getTooltip();
         if (tooltip) { tooltip.options.direction = compact ? 'top' : config.labelDirections?.[id] ?? 'top'; tooltip.update(); }
       }
     }); observer.observe(host.current!);
     const controls = paths.current;
-    return () => { observer.disconnect(); controls.clear(); map.remove(); mapRef.current = null; };
-  }, [entries, config, onSelect]);
+    return () => { observer.disconnect(); controls.length = 0; map.remove(); mapRef.current = null; };
+  }, [entries, observations, config, onSelect]);
 
   useEffect(() => {
-    for (const [id, { element }] of paths.current) {
+    for (const { id, element } of paths.current) {
       element.classList.toggle('selected-shape', id === selectedId);
       element.setAttribute('aria-pressed', String(id === selectedId));
     }
-  }, [selectedId, entries]);
+  }, [selectedId, entries, observations]);
 
   return <>
     <div className="map-canvas" ref={host} aria-label="Interactive map of indicative locations" />
-    <button className="map-reset" onClick={() => { setCandidates([]); mapRef.current?.fitBounds(config.bounds.map(([lng, lat]) => [lat, lng] as [number, number]), { padding: [30, 35] }); }}>Show all locations</button>
-    <button className="map-zoom-selection" disabled={!entries.some(entry => entry.id === selectedId && entry.record.geometry)} onClick={() => {
-      const selected = selectedId && paths.current.get(selectedId);
-      if (selected) mapRef.current?.fitBounds(selected.layer.getBounds(), { padding: [50, 65], maxZoom: 19, animate: false });
+    <button className="map-reset" onClick={() => { setCandidates([]); if (overview.current) mapRef.current?.fitBounds(overview.current, { padding: [30, 35] }); }}>Show all locations</button>
+    <button className="map-zoom-selection" disabled={!entries.some(entry => entry.id === selectedId && entry.record.geometry) && !observations.some(record => record.id === selectedId && record.match.features.length)} onClick={() => {
+      const selected = paths.current.filter(path => path.id === selectedId);
+      if (selected.length) mapRef.current?.fitBounds(L.featureGroup(selected.map(path => path.layer)).getBounds(), { padding: [50, 65], maxZoom: 19, animate: false });
     }}>Zoom to selected location</button>
     {candidates.length > 0 && <div className="overlap-choices" role="region" aria-label="Overlapping locations" ref={candidatePanel}><p>Several approximate locations overlap here. Choose a change:</p>{candidates.map(entry => <button key={entry.id} onClick={() => {
-      onSelect(entry.id); setCandidates([]); (paths.current.get(entry.id)?.element as SVGElement | undefined)?.focus();
+      onSelect(entry.id); setCandidates([]); (paths.current.find(path => path.id === entry.id)?.element as SVGElement | undefined)?.focus();
     }}>{entry.name}</button>)}</div>}
   </>;
 }

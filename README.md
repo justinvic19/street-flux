@@ -15,6 +15,14 @@ npm.cmd run dev -- --port 5173 --strictPort
 
 Open **http://127.0.0.1:5173**. Stop the server with Ctrl+C. The server binds only to loopback. No account, API key, hosted tiles, database or external fetch is needed. The application requires JavaScript; council links navigate to external sources only when selected. No deployment is configured or authorised.
 
+## Check for a Reading committee agenda
+
+Run `npm.cmd run check:reading-agenda` from the repository root, then open or reload the app through the local Vite dev or preview server. This one-off command checks Reading's Planning Applications Committee listing (committee 143) and selects the latest meeting it advertises with an agenda in the 90 calendar days ending on the current Europe/London date. It makes at most two HTTPS requests, one listing and one agenda, with a 15-second timeout and 2 MiB HTML limit per request. An unavailable, redirected or unrecognised source records a failure. The command follows no pagination, redirects or alternate discovery routes and makes zero retries. Future meetings and cancelled meetings are outside this check.
+
+Each check writes a new run under ignored `.local/reading-discovery/`. Its `run.json` records scope, parser version, request outcomes, content identities, evidence dates, attribution and reuse conditions. Successfully read HTML is saved byte-for-byte alongside the report. The complete report is written last, so the app can retain the previous observations during an interrupted or failed check. The browser gets interpreted observations from the local server. Raw source bytes stay in the private run folders and out of `dist/` and Git. PDF contents and submitted plans or images are outside the check. The council's published OGL statement is the working basis for private local processing of council-authored agenda text. Its precise application to democracy-site material remains under review.
+
+The interpreter `reading-modern-gov-v2` and reference matching reuse code from the separate `experiment/agenda-osm-integration` experiment at `f1f6668`. The new iteration accepts current headings that omit the type, keeping that field unknown. The experiment archive and assessments stay available in their original locations. Location matching uses the previously frozen `berkshire-261126.osm.pbf` in `.local/agenda-osm-readiness/`. The check verifies its SHA-256 and reads the PBF's replication timestamp (26 November 2026, 21:21:01 UTC). If the file is unavailable or invalid, the app retains list access to the observations with an explicit geography gap. Reference shapes depict existing mapped geography and can include competing matches. Works extent, permission and delivery remain unverified. There is no continuous check, and the scope excludes applications absent from the checked agenda.
+
 ## Application checks
 
 Run from the repository root. Browser checks use an existing **Google Chrome** installation through Playwright's `chrome` channel; no browser was downloaded for this slice. They own and close a Vite server in-process on port 5173 (4173 for built tests); stop a manually running server on that port first. This avoids Windows sandbox restrictions on Playwright's process-tree shutdown.
@@ -22,7 +30,7 @@ Run from the repository root. Browser checks use an existing **Google Chrome** i
 | Command | What it checks |
 | --- | --- |
 | `npm.cmd test` | Catalogue validation and resident exploration through public interfaces. |
-| `npm.cmd run test:browser` | Real map/list selection, keyboard/focus, overlaps, map failure, axe, reflow and screenshots in Chrome. |
+| `npm.cmd run test:browser` | Real map/list selection, keyboard/focus, overlaps, map failure, axe, reflow and screenshots in Chrome, including saved committee observations from deterministic source fixtures. |
 | `npm.cmd run test:built` | After a build, repeat the three-case map/list acceptance test against the actual static output on port 4173. |
 | `npm.cmd run lint` | ESLint and executable dependency rules. |
 | `npm.cmd run typecheck` | Strict TypeScript checking of application, curation, scripts and tests. |
