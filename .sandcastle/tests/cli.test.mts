@@ -95,3 +95,10 @@ test('a human note cannot mark a blocked, never-delivered job completed', () => 
   assert.notEqual(result.status, 0);
   assert.equal(cli(directory, 'status').phase, 'needs-human');
 });
+
+test('spending the reserve is limited to an explicit setup probe', () => {
+  const directory = mkdtempSync(join(tmpdir(), 'streetflux-afk-reserve-'));
+  const result = spawnSync(process.execPath, [main, 'tick', '--spend-reserve', '--state-dir', directory], { encoding: 'utf8' });
+  assert.notEqual(result.status, 0);
+  assert.match(result.stderr, /only permitted for an explicitly authorised setup probe/);
+});

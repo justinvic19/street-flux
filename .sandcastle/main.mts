@@ -9,6 +9,7 @@ const { values, positionals } = parseArgs({ allowPositionals: true, options: {
   'state-dir': { type: 'string', default: fileURLToPath(new URL('./runtime/', import.meta.url)) },
   input: { type: 'string' },
   note: { type: 'string' },
+  'spend-reserve': { type: 'boolean', default: false },
   spec: { type: 'string' }, base: { type: 'string' }, 'context-root': { type: 'string' },
 } });
 const directory = resolve(values['state-dir']!);
@@ -21,6 +22,7 @@ async function ready(job: NonNullable<Awaited<ReturnType<typeof readState>>['job
 }
 async function main() {
   const command = positionals[0] ?? 'status';
+  if (values['spend-reserve'] && command !== 'probe') throw new Error('--spend-reserve is only permitted for an explicitly authorised setup probe.');
   if (values.input && command !== 'quota') throw new Error('--input is only permitted for the read-only quota command.');
   const current = await readState(directory);
   switch (command) {
@@ -93,12 +95,12 @@ async function main() {
             if (controls.paused || controls.control !== locked.control) controller.abort(new Error('Probe stopped by user controls.'));
             if (Date.now() - lastQuota >= 60000) {
               lastQuota = Date.now();
-              if (!assess(await readQuota()).eligible) controller.abort(new Error('Probe stopped at quota reserve.'));
+              if (!assess(await readQuota(), values['spend-reserve'] ? 0 : 15).eligible) controller.abort(new Error('Probe stopped at quota reserve.'));
             }
           } catch (error) { controller.abort(error); }
           finally { polling = false; }
         }, 2000);
-        try { return await probe(locked.job, directory, AbortSignal.any([controller.signal, AbortSignal.timeout(45 * 60000)])); }
+        try { return await probe(locked.job, directory, AbortSignal.any([controller.signal, AbortSignal.timeout(45 * 60000)]), values['spend-reserve'] ? 0 : 15); }
         finally { clearInterval(interval); }
       } finally { await release(); }
     }

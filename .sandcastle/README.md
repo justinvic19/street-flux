@@ -35,6 +35,7 @@ For direct WSL use, the equivalent environment variables are `STREETFLUX_CODEX_B
 | `quota` | Read live subscription allowance and the dispatch decision. |
 | `configure --spec 12 --base aae146a --context-root /mnt/c/Code/street-flux` | Set the approved scope; leave it unarmed and retain a user pause. |
 | `probe` | Run real authentication, skills, application tests/browser checks, routed fresh reviews and recovery checks on a disposable named branch. Uses subscription quota. Disable and resume first. |
+| `probe --spend-reserve` | Only with explicit owner authorisation: spend the remaining allowance on this setup probe. Does not change normal dispatch's 15% reserve or override exhausted weekly quota. |
 | `check-ready` | Confirm the receipt matches this harness, image, routing and job. |
 | `arm` | Explicitly permit bounded dispatch after matching readiness and live quota. Does not clear a pause. |
 | `tick` | At most one upstream invocation, on `afk/spec-12`, with a 45-minute limit. |

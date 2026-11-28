@@ -7,7 +7,7 @@ export type Snapshot = { accountType?: string; checkedAt?: string; rateLimits?: 
 type Bucket = { limitId?: string; primary?: Window | null; secondary?: Window | null; spendControlReached?: boolean; rateLimitReachedType?: string | null };
 export const fiveHourReservePercent = 15;
 
-export function assess(snapshot: Snapshot) {
+export function assess(snapshot: Snapshot, reservePercent = fiveHourReservePercent) {
   const unavailable = { eligible: false, reason: 'quota-unavailable', nextCheckAt: null };
   if (!snapshot.accountType) return unavailable;
   if (snapshot.accountType !== 'chatgpt') return { ...unavailable, reason: 'subscription-required' };
@@ -19,7 +19,7 @@ export function assess(snapshot: Snapshot) {
   const weekly = windows.find(window => window.windowDurationMins === 10080);
   if (!fiveHour || !weekly) return unavailable;
   if (bucket.spendControlReached) return { ...unavailable, reason: 'spend-control' };
-  const blocked = windows.filter(window => window.usedPercent >= (window.windowDurationMins === 300 ? 100 - fiveHourReservePercent : 100));
+  const blocked = windows.filter(window => window.usedPercent >= (window.windowDurationMins === 300 ? 100 - reservePercent : 100));
   const remaining = 100 - fiveHour.usedPercent;
   if (blocked.length) return { eligible: false, reason: 'quota-reserve', remainingPercent: remaining, nextCheckAt: Math.max(...blocked.map(window => window.resetsAt)) + 30 };
   if (bucket.rateLimitReachedType) return { ...unavailable, reason: 'reported-limit' };

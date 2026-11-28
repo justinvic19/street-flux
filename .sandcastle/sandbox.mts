@@ -120,13 +120,13 @@ async function captureInterrupted(sandbox: Sandbox, directory: string, id: strin
   await writeFile(target, transferCodexSession(content.stdout, cwd, repoRoot), { mode: 0o600 });
   return target;
 }
-async function enoughQuota() {
-  const decision = assess(await readQuota());
+async function enoughQuota(reservePercent: number) {
+  const decision = assess(await readQuota(), reservePercent);
   if (!decision.eligible) throw new Error(`Probe cannot spend subscription quota: ${decision.reason}`);
 }
 
-export async function probe(job: Job, directory: string, signal: AbortSignal): Promise<Receipt> {
-  await enoughQuota(); await mkdir(directory, { recursive: true });
+export async function probe(job: Job, directory: string, signal: AbortSignal, reservePercent = 15): Promise<Receipt> {
+  await enoughQuota(reservePercent); await mkdir(directory, { recursive: true });
   const before = await fingerprint(job);
   const branch = `afk/probe-${Date.now()}`;
   const checks: Record<string, unknown> = {};
@@ -157,7 +157,7 @@ export async function probe(job: Job, directory: string, signal: AbortSignal): P
     await checked(sandbox, directory, 'fixture-write', 'printf "AFK_PROBE_OK\\n" > afk-capability-fixture.txt');
     await checked(sandbox, directory, 'fixture-stage', 'git add -- afk-capability-fixture.txt');
     await checked(sandbox, directory, 'fixture-commit', 'git -c user.name="StreetFlux sandbox probe" -c user.email="afk-probe@localhost" commit -m "AFK capability fixture only"');
-    await enoughQuota();
+    await enoughQuota(reservePercent);
     signal.throwIfAborted();
     const review = await sandbox.run({ agent: provider(selected, directory), signal, maxIterations: 1, logging: { type: 'file', path: join(directory, 'skill-review.log') },
       prompt: `This is a sandbox compatibility probe, not application implementation. Read ${skillRoot}/implement-spec/SKILL.md to confirm the installed dispatch workflow, without progressing application tickets. Use the installed $mattpocock-skills:code-review skill at ${skillRoot}/code-review/SKILL.md for git diff ${job.base}...HEAD. The independent specification is: the sole new fixture file afk-capability-fixture.txt contains AFK_PROBE_OK followed by a newline; application files are unchanged. Read project AGENTS.md. Follow the upstream two-axis review, spawning exactly two fresh streetflux_reviewer agents with fork_turns none, task_name standards and spec respectively, one axis each, read-only. Follow /home/agent/streetflux-context/model-routing.md. Wait for both actual final reports, then call collaboration.list_agents to evidence that both completed. Only you, the coordinator, may write afk-review-evidence.json with JSON {"standards":{"findings":[],"report":"ACTUAL REPORT"},"spec":{"findings":[],"report":"ACTUAL REPORT"}} populated from the returned reports; report any real findings honestly. Do not otherwise edit files, commit, publish or close issues. Once both reports return, include AFK_SKILLS_OK.` });
@@ -206,7 +206,7 @@ export async function probe(job: Job, directory: string, signal: AbortSignal): P
     await checked(sandbox, directory, 'auth-second-container', 'codex login status');
     const checkpoint = await checked(sandbox, directory, 'checkpoint-after-reopen', 'cat afk-interruption-checkpoint.txt');
     if (checkpoint.trim() !== 'AFK_CHECKPOINT') throw new Error('Interrupted work was lost.');
-    await enoughQuota();
+    await enoughQuota(reservePercent);
     const resumed = await sandbox.run({ agent: provider(selected, directory), signal, resumeSession: recoveredSession, maxIterations: 1, logging: { type: 'file', path: join(directory, 'resume.log') }, prompt: 'This is the continuation of the compatibility probe. Read afk-interruption-checkpoint.txt. If it contains AFK_CHECKPOINT, report AFK_RESUME_OK. Do not edit files or run reviews again.' });
     if (!resumed.stdout.includes('AFK_RESUME_OK')) throw new Error('Captured-session resumption was not demonstrated.');
     checks.recovery = recoveredSession === interruptedSession ? 'interrupted-session-plus-preserved-worktree' : 'last-captured-session-plus-preserved-worktree';
