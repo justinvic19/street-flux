@@ -91,9 +91,9 @@ function AgendaAccounting({ agenda }: { agenda: SavedAgendaCapture }) {
       <p>{agenda.reason}</p>
       {!agenda.observations && <p>Item accounting unavailable for this capture.</p>}
       <p>Captured content SHA-256 <code>{agenda.sourceHash}</code></p>
-      <p>Source attribution: {agenda.attribution}.</p>
-      <p>{agenda.reuseBasis}</p>
     </>}
+    <p>Source attribution: {agenda.attribution}.</p>
+    <p>{agenda.reuseBasis}</p>
     {agenda.observations && <ul>{agenda.observations.items.map(item => <li key={item.itemId}>
     <a href={item.itemUrl}>Agenda item {item.itemNumber || item.itemId}</a> · {item.heading ?? 'Unknown heading'}
     <p><strong>{item.disposition}</strong> · {item.reason}</p>

@@ -82,7 +82,11 @@ test('check-now finds the agenda and shows its observations with the same eviden
   await page.getByRole('button', { name: 'Select PL/26/0041 · Twin Hall on map' }).first().press('Enter');
   expect(await detail.innerText()).toBe(fromList);
   await expect(page.getByText('Frozen reference data date: 14 November 2023', { exact: false })).toBeVisible();
-  await page.getByText('Agenda item accounting').click();
+  const accountingSummary = page.getByText('Agenda item accounting', { exact: true });
+  await accountingSummary.click();
+  const accounting = page.locator('details').filter({ has: accountingSummary });
+  await expect(accounting.getByText('Source attribution: Reading Borough Council, Planning Applications Committee.', { exact: true })).toBeVisible();
+  await expect(accounting.getByText('Private local working basis for council-authored agenda text', { exact: false })).toBeVisible();
   await expect(page.getByText('Declarations of Interest', { exact: false })).toBeVisible();
   await expect(page.getByText('Unsupported application heading; needs review')).toBeVisible();
   expect((await new AxeBuilder({ page }).withTags(['wcag2a', 'wcag2aa', 'wcag21aa', 'wcag22aa']).analyze()).violations).toEqual([]);
