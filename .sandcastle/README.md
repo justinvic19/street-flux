@@ -43,7 +43,7 @@ flowchart TD
 | [main.mts](main.mts) | Public commands, configuring the approved job, readiness checks and explicit arming. This remains an explicit-scope runner, not an arbitrary-backlog worker. |
 | [quota.mts](quota.mts) | `fiveHourReservePercent = 15`, actual quota reads, account/window validation and reset-plus-30-seconds calculation. |
 | [runner.mts](runner.mts) | Dispatch gates, in-flight quota/control monitoring, 45-minute invocation limit, checkpoint consumption and human acceptance states. |
-| [sandbox.mts](sandbox.mts) | Read model roles, call Sandcastle, prepare auth/routing, run readiness probes and construct the upstream implementation prompt. Its `provider()` function is the current provider-selection seam. |
+| [sandbox.mts](sandbox.mts) | Capture the verified context and image ID, call Sandcastle, prepare auth/routing, run readiness probes and configured candidate checks, and construct the upstream implementation prompt. Its `provider()` function is the current provider-selection seam. |
 | [state.mts](state.mts) | Durable state, short metadata transactions and the clone-wide worker lock, including retention when teardown is uncertain. |
 | [windows.mjs](windows.mjs) | Windows entry point forwarding commands and configured executable paths to the actual Linux controller. |
 | [schedule.ps1](schedule.ps1) | Register, enable, disable and remove only our current-user Windows task; the ten-minute interval is defined here. |
@@ -51,6 +51,7 @@ flowchart TD
 | [package.json](package.json), [package-lock.json](package-lock.json) | Pinned standalone harness dependencies, separate from the application's dependencies. |
 | [tests/cli.test.mts](tests/cli.test.mts) | Public CLI regression tests. Live `probe` separately checks the real runtime. |
 | Ignored `runtime/windows.json` in the Windows checkout | Local WSL distribution, Linux checkout and executable/auth-cache paths; this is not the quota or model policy. |
+| Ignored `runtime/scheduler.json` in the Windows checkout | The installed task's name and bound project/repository identity. Stop controls can locate the timer without consulting WSL or mutable project configuration. Never copy this record to another project. |
 | Ignored `runtime/` in the Linux checkout | Actual job state, readiness receipt, locks, logs, sessions and checkpoints. Use `status` to inspect the job rather than changing these files to clear a gate. |
 
 Role files and the routing policy are selected by `project.json` and read relative to configured **`contextRoot`**, currently the original Windows project checkout. They are not inferred from ticket difficulty. The included StreetFlux settings are:
@@ -64,6 +65,8 @@ Role files and the routing policy are selected by `project.json` and read relati
 `routingFile` explains the policy; the TOML files hold the actual model/effort settings. Each role's TOML `name` must match its configured name. The adapter reads and stages only the selected project files into a fresh context directory, so another project's old role files are not inherited. There is no automatic difficulty classifier, cheapest-model selection or autonomous local coding route. Merely editing the written table does not change the TOML settings.
 
 Readiness fingerprints include runtime source, the image identity, routing files and configured job. Changes to those inputs require a new probe before arming. Keep the Windows source and installed Linux controller aligned; editing the Windows copy alone does not update the running controller. A README-only edit does not change that fingerprint.
+
+Dispatch stages the same captured role/policy/instruction bytes that matched readiness and launches Docker using the verified immutable image ID. It does not reread the implementation model after installation. Configured verification commands are also supplied to the implementation workflow and run by the controller against any final candidate revision. A changed commit or dirty worktree prevents that candidate from reaching acceptance.
 
 ## Reuse in another project
 
@@ -155,6 +158,8 @@ For direct WSL use, the equivalent environment variables are `AFK_CODEX_BIN`, `A
 | `accept --note "Inspection details"` | Record human acceptance only for a returned delivery candidate, unchanged branch commit and all configured tickets reconciled. Never accepts a blocker or merges anything. |
 
 Windows Task Scheduler can invoke the wrapper every ten minutes. `powershell -File .sandcastle/schedule.ps1 register` requires matching readiness and registers an **initially disabled**, current-user, least-privilege task. After explicitly arming/resuming, use `enable`. `disable` disarms and disables that task; `remove` disarms and removes only the owned task. It refuses to overwrite an unrelated task. The owner must remain logged in and the laptop awake, with Docker available. No password, automatic login or wake timer is configured.
+
+The registered task passes its project ID and repository to `tick`; a different configured project is rejected before dispatch. `disable` turns off the locally recorded Windows timer first, even when WSL/controller access fails. If controller disarming fails, it reports that explicitly: the timer is off, but any already-running worker still requires inspection. Removing the task retains its identity record until controller disarming succeeds. A legacy pre-portability task must be inspected and removed using the prior controls/Windows Task Scheduler before registering this version; it is not silently adopted by name.
 
 ### Everyday PowerShell controls
 

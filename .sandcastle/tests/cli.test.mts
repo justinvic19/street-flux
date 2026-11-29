@@ -53,17 +53,18 @@ test('an API-key account or missing quota cannot authorise a subscription run', 
 
 test('configuring the approved spec does not arm it, and missing real readiness cannot be bypassed', () => {
   const directory = mkdtempSync(join(tmpdir(), 'streetflux-afk-job-'));
-  const configured = cli(directory, 'configure', '--spec', '12', '--base', 'aae146a', '--context-root', directory);
-  assert.equal(configured.job.spec, 12);
-  assert.deepEqual(configured.job.tickets, [13, 14, 15]);
+  const approved = JSON.parse(readFileSync(new URL('../project.json', import.meta.url), 'utf8'));
+  const configured = cli(directory, 'configure', '--spec', String(approved.spec), '--base', approved.base.slice(0, 7), '--context-root', directory);
+  assert.equal(configured.job.spec, approved.spec);
+  assert.deepEqual(configured.job.tickets, approved.tickets);
   assert.equal(configured.armed, false);
   const arm = spawnSync(process.execPath, [main, 'arm', '--state-dir', directory], { encoding: 'utf8' });
   assert.notEqual(arm.status, 0);
   assert.match(arm.stderr, /Real sandbox readiness/);
   assert.equal(cli(directory, 'status').armed, false);
-  const other = spawnSync(process.execPath, [main, 'configure', '--spec', '2', '--state-dir', directory], { encoding: 'utf8' });
+  const other = spawnSync(process.execPath, [main, 'configure', '--spec', String(approved.spec + 1), '--state-dir', directory], { encoding: 'utf8' });
   assert.notEqual(other.status, 0);
-  assert.match(other.stderr, /only spec #12/);
+  assert.match(other.stderr, /permits only spec/);
 });
 
 test('a real probe requires an explicit configured scope', () => {
@@ -157,7 +158,7 @@ test('a clean runner copy works in another Git checkout with the supplied generi
   assert.equal(copied('tick').reason, 'not-armed');
 });
 
-test('changing a configured project cannot reuse a prior readiness receipt to arm another repository', () => {
+test('a configured project is valid before an edit and rejects drift to another repository', () => {
   const directory = mkdtempSync(join(tmpdir(), 'afk-changed-project-'));
   const path = join(directory, 'project.json');
   const project = JSON.parse(readFileSync(new URL('../project.json', import.meta.url), 'utf8'));
@@ -165,10 +166,19 @@ test('changing a configured project cannot reuse a prior readiness receipt to ar
   writeFileSync(join(directory, 'instructions.md'), 'Preserve approved scope and gates.');
   writeFileSync(path, JSON.stringify(project));
   cli(directory, 'configure', '--project', path, '--context-root', directory);
-  writeFileSync(join(directory, 'readiness.json'), JSON.stringify({ ready: true, fingerprint: 'receipt-for-previous-project' }));
+  assert.equal(cli(directory, 'project').repository, project.repository);
   project.repository = 'example-owner/another-project'; writeFileSync(path, JSON.stringify(project));
-  const result = spawnSync(process.execPath, [main, 'arm', '--state-dir', directory], { encoding: 'utf8' });
+  const result = spawnSync(process.execPath, [main, 'project', '--state-dir', directory], { encoding: 'utf8' });
   assert.notEqual(result.status, 0);
-  assert.match(result.stderr, /Real sandbox readiness/);
+  assert.match(result.stderr, /Project configuration changed/);
   assert.equal(cli(directory, 'status').armed, false);
+});
+
+test('a scheduled tick bound to another project is rejected without changing the current job', () => {
+  const directory = mkdtempSync(join(tmpdir(), 'afk-scheduled-identity-'));
+  const state = cli(directory, 'configure', '--context-root', directory);
+  const result = spawnSync(process.execPath, [main, 'tick', '--expected-project-id', 'another-project', '--expected-repository', 'example-owner/another-project', '--state-dir', directory], { encoding: 'utf8' });
+  assert.notEqual(result.status, 0);
+  assert.match(result.stderr, /Scheduled project identity does not match/);
+  assert.deepEqual(cli(directory, 'status'), state);
 });

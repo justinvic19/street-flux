@@ -5,7 +5,7 @@ import { execFile } from 'node:child_process';
 import { promisify } from 'node:util';
 import { readState, updateState } from './state.mts';
 import { assess, readQuota } from './quota.mts';
-import { runJob, implementationRole, repoRoot, SandboxSafetyError } from './sandbox.mts';
+import { runJob, repoRoot, SandboxSafetyError, completionCommit, type ContextSnapshot } from './sandbox.mts';
 
 const exec = promisify(execFile);
 export async function acceptDelivery(directory: string, note: string) {
@@ -34,7 +34,7 @@ export async function dispatchDecision(directory: string) {
   }
   return { eligible: true, reason: 'available', phase: 'configured', nextCheckAt: null };
 }
-export async function tick(directory: string) {
+export async function tick(directory: string, snapshot: ContextSnapshot) {
   const decision = await dispatchDecision(directory);
   if (!decision.eligible) {
     if (['user-paused', 'not-armed'].includes(decision.reason)) return { ran: false, reason: decision.reason };
@@ -42,7 +42,7 @@ export async function tick(directory: string) {
   }
   const state = await readState(directory);
   if (!state.job) throw new Error('Missing approved job.');
-  const selected = await implementationRole(state.job);
+  const selected = snapshot.roles.implementer.selected;
   const attempt = randomUUID();
   const starting = await updateState(directory, latest => latest.paused || !latest.armed ? latest : ({ ...latest, phase: 'running', attempt, model: selected.model, nextCheckAt: null, reason: undefined }));
   if (starting.paused || !starting.armed) return { ran: false, reason: 'Stopped before dispatch.' };
@@ -79,11 +79,11 @@ export async function tick(directory: string) {
     await appendFile(join(directory, 'events.jsonl'), JSON.stringify({ attempt, outcome: 'fresh-handoff', reason: (error as Error).message }) + '\n', { mode: 0o600 });
   }
   try {
-    const result = await runJob(state.job, directory, controller.signal, sessionId);
+    const result = await runJob(state.job, directory, controller.signal, snapshot, sessionId);
     const session = result.iterations.at(-1);
-    const completion = (result.stdout.trim().split('\n').at(-1) ?? '').split(' ');
+    const completion = completionCommit(result.stdout, state.job.branch);
     const head = (await exec('git', ['-C', repoRoot, 'rev-parse', state.job.branch], { timeout: 30000 })).stdout.trim();
-    const delivery = completion.length === 3 && completion[0] === 'AFK_READY_FOR_HUMAN' && completion[1] === state.job.branch && completion[2] === head && /^[a-f0-9]{40}$/.test(head) ? { branch: state.job.branch, commit: head, logFilePath: result.logFilePath } : undefined;
+    const delivery = completion === head ? { branch: state.job.branch, commit: head, logFilePath: result.logFilePath } : undefined;
     return await updateState(directory, latest => ({ ...latest, armed: false, phase: delivery ? 'awaiting-acceptance' : 'needs-human', delivery, sessionId: session?.sessionId, sessionFilePath: session?.sessionFilePath, reason: 'Invocation returned. Inspect its branch, actual checks and independent reviews before accepting or continuing; a completion marker alone proves no delivery.' }));
   } catch (error) {
     if (error instanceof SandboxSafetyError) stop = 'unsafe-teardown';

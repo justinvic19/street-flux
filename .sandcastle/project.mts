@@ -1,6 +1,7 @@
 import { readFile, realpath } from 'node:fs/promises';
 import { dirname, isAbsolute, resolve, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { isDeepStrictEqual } from 'node:util';
 
 export type RoleFile = { name: string; file: string };
 export type Check = { name: string; command: string; timeoutSeconds: number };
@@ -88,4 +89,8 @@ export async function readContextFile(root: string, relative: string) {
   const path = await realpath(projectPath(root, relative));
   if (!path.startsWith(await realpath(root) + sep)) throw new Error('Project file resolves outside its configured root.');
   return readFile(path, 'utf8');
+}
+export async function assertCurrentProject(job: Project & { configFile: string; contextRoot: string }) {
+  const { configFile, contextRoot, ...configured } = job;
+  if (!contextRoot || !configFile || !isDeepStrictEqual(configured, await loadProject(configFile))) throw new Error('Project configuration changed; inspect and configure it again.');
 }

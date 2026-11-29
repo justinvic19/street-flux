@@ -4,7 +4,7 @@ import { parseArgs } from 'node:util';
 import { fileURLToPath } from 'node:url';
 import { assess, readQuota, type Snapshot } from './quota.mts';
 import { readState, updateState, workerLock } from './state.mts';
-import { loadProject, defaultProjectFile } from './project.mts';
+import { loadProject, defaultProjectFile, assertCurrentProject } from './project.mts';
 
 const { values, positionals } = parseArgs({ allowPositionals: true, options: {
   'state-dir': { type: 'string', default: fileURLToPath(new URL('./runtime/', import.meta.url)) },
@@ -12,14 +12,18 @@ const { values, positionals } = parseArgs({ allowPositionals: true, options: {
   note: { type: 'string' },
   'spend-reserve': { type: 'boolean', default: false },
   project: { type: 'string' },
+  'expected-project-id': { type: 'string' }, 'expected-repository': { type: 'string' },
   spec: { type: 'string' }, base: { type: 'string' }, 'context-root': { type: 'string' },
 } });
 const directory = resolve(values['state-dir']!);
 async function ready(job: NonNullable<Awaited<ReturnType<typeof readState>>['job']>) {
   try {
     const receipt = JSON.parse(await readFile(join(directory, 'readiness.json'), 'utf8'));
-    const { fingerprint } = await import('./sandbox.mts');
-    if (!receipt.ready || receipt.fingerprint !== await fingerprint(job)) throw new Error('stale');
+    if (!receipt.ready) throw new Error('stale');
+    const { contextSnapshot } = await import('./sandbox.mts');
+    const snapshot = await contextSnapshot(job);
+    if (receipt.fingerprint !== snapshot.fingerprint) throw new Error('stale');
+    return snapshot;
   } catch { throw new Error('Real sandbox readiness must pass for this exact harness, image and job before arming or running.'); }
 }
 async function main() {
@@ -28,8 +32,14 @@ async function main() {
   if (values['spend-reserve'] && command !== 'probe') throw new Error('--spend-reserve is only permitted for an explicitly authorised setup probe.');
   if (values.input && command !== 'quota') throw new Error('--input is only permitted for the read-only quota command.');
   const current = await readState(directory);
+  if (values['expected-project-id'] || values['expected-repository']) {
+    if (command !== 'tick' || !values['expected-project-id'] || !values['expected-repository'] || current.job?.id !== values['expected-project-id'] || current.job?.repository !== values['expected-repository']) throw new Error('Scheduled project identity does not match the configured job; no dispatch occurred.');
+  }
   switch (command) {
-    case 'project': return current.job?.configFile && !values.project ? current.job : loadProject(values.project ? resolve(values.project) : defaultProjectFile);
+    case 'project': {
+      if (current.job?.configFile && !values.project) { await assertCurrentProject(current.job); return current.job; }
+      return loadProject(values.project ? resolve(values.project) : defaultProjectFile);
+    }
     case 'status': return current;
     case 'accept': {
       const release = await workerLock(directory);
@@ -123,9 +133,9 @@ async function main() {
         const locked = await readState(directory);
         if (locked.paused || !locked.armed) return { ran: false, reason: 'Stopped before dispatch.' };
         if (!locked.job) throw new Error('Missing approved scope.');
-        await ready(locked.job);
+        const snapshot = await ready(locked.job);
         const { tick } = await import('./runner.mts');
-        return await tick(directory);
+        return await tick(directory, snapshot);
       } catch (error) {
         await updateState(directory, state => ({ ...state, armed: false, phase: 'failed', reason: 'Preflight or controller failure requires inspection.', lastError: (error as Error).message }));
         throw error;
