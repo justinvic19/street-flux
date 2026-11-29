@@ -180,16 +180,18 @@ export async function checkReadingAgenda({
       skipped.push({ ...agenda, reason: 'Outside this check’s agenda request limit.' });
     }
     const known = new Set(selection.agendas.map(agenda => meetingIdentity(agenda.url)));
-    for (const prior of (await readSavedRuns(outputRoot)).completed) {
-      if (Boolean(prior.fixture) !== fixture) continue;
-      for (const { url, meetingDate } of [...meetingResults(prior), ...(prior.skipped ?? [])]) {
-        const identity = meetingIdentity(url);
-        if (known.has(identity)) continue;
-        known.add(identity);
-        if (meetingDate >= from && meetingDate <= through) {
-          skipped.push({ url, meetingDate, reason: 'This in-scope agenda is no longer advertised in the listing.' });
-        }
-      }
+    const { completed, pending } = await readSavedRuns(outputRoot);
+    const earlierTargets = [
+      ...completed.filter(run => Boolean(run.fixture) === fixture).flatMap(run => [...meetingResults(run), ...(run.skipped ?? [])]),
+      ...pending.filter(run => Boolean(run.fixture) === fixture && run.startedAt < startedAt).map(run => run.agenda),
+    ];
+    for (const target of earlierTargets) {
+      if (!target || target.meetingDate < from || target.meetingDate > through) continue;
+      const { url, meetingDate } = target;
+      const identity = meetingIdentity(url);
+      if (known.has(identity)) continue;
+      known.add(identity);
+      skipped.push({ url, meetingDate, reason: 'This in-scope agenda is no longer advertised in the listing.' });
     }
     if (selected.length) {
       await writeFile(resolve(directory, selectedAgendasFile), JSON.stringify(selected) + '\n', { flag: 'wx' });

@@ -614,3 +614,20 @@ test('an interrupted multi-meeting check keeps each unfinished meeting until tha
   await page.reload();
   await expect(december).toHaveCount(0);
 });
+
+test('an omitted in-scope agenda is a coverage gap even if its first check was interrupted', async ({ page }) => {
+  const interrupted = await startCheckProcess(revisedAgenda, 'agenda');
+  try {
+    expect(await interrupted.result).toBe('agenda retrieved');
+  } finally {
+    interrupted.child.kill('SIGKILL');
+    await interrupted.exited;
+  }
+  const later = await checkFixture(laterAgenda, { date: '2026-12-02', url: laterAgendaUrl, meetings: decemberListing });
+  expect(later).toMatchObject({ state: 'partial', skipped: [{ url: agendaUrl, meetingDate: '2026-11-04' }] });
+
+  await page.goto('/');
+  await page.getByText('Latest check coverage', { exact: true }).click();
+  await expect(page.getByText('This in-scope agenda is no longer advertised in the listing.', { exact: false })).toBeVisible();
+  await expect(page.getByText('No fully successful check saved.')).toBeVisible();
+});
