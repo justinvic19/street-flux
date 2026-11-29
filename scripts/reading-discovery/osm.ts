@@ -3,6 +3,9 @@ import { kinks } from '@turf/kinks';
 import type { LineString, Polygon, Point } from 'geojson';
 import type { AgendaObservation, NodeProvenance } from '../../src/exploration/agenda-observations.ts';
 
+export const osmReferenceCrs = 'EPSG:4326; longitude, latitude';
+export const osmReferenceTransformation = 'PBF coordinate decoding only; complete object, no clipping, buffer or inferred width';
+
 interface OsmObject { type?: string; id: number; tags?: Record<string, string>; refs?: number[]; lon: number; lat: number; info?: { version?: number; timestamp?: number }; osmosis_replication_timestamp?: number }
 const normalized = (s: string) => s.toLowerCase().replace(/['’]/g,'').replace(/[^a-z0-9]+/g, ' ').trim();
 const provenance = (o: OsmObject) => ({ version: o.info?.version ?? null, timestamp: o.info?.timestamp ? new Date(o.info.timestamp).toISOString() : null });
@@ -74,7 +77,7 @@ export async function matchReferences(records: AgendaObservation[], osmPath: str
       const name=tags.name??tags.old_name??tags['addr:street']??'Unnamed mapped reference';
       record.match.features.push({type:'Feature',geometry,properties:{osmId:object.id,objectType:object.type,...provenance(object),name,nodeIds:object.type==='node'?[object.id]:object.refs!,nodes:complete,role,correspondence:reason,
         tags:Object.fromEntries(Object.entries(tags).filter(([key])=>['name','old_name','alt_name','building','amenity','leisure','landuse','place','shop','highway','addr:housenumber','addr:street'].includes(key))),
-        crs:'EPSG:4326; longitude, latitude',transformation:'PBF coordinate decoding only; complete object, no clipping, buffer or inferred width'}});
+        crs:osmReferenceCrs,transformation:osmReferenceTransformation}});
     }
     // A name collision alone is not a plausible alternative where an explicit source street rules it out.
     const streets=record.match.features.filter(f=>f.properties.role==='existing street reference');

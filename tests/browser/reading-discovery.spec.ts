@@ -848,3 +848,26 @@ test('a parser-level unsupported capture retains dated source evidence and attri
   await expect(history.getByText('Private local working basis for council-authored agenda text', { exact: false })).toBeVisible();
   await expect(history.getByRole('link', { name: /Agenda item/ })).toHaveCount(0);
 });
+
+test('saved shapes with swapped coordinates or missing source nodes stay available through the agenda list', async ({ page }) => {
+  const result = await checkFixture(supportedAgenda);
+  const reportPath = resolve(result.directory, 'run.json');
+  const report = JSON.parse(await readFile(reportPath, 'utf8'));
+  const [first, second] = report.results[0].observations.records;
+  const polygon = first.match.features.find((feature: { geometry: { type: string } }) => feature.geometry.type === 'Polygon');
+  expect(polygon).toBeDefined();
+  polygon.geometry.coordinates = polygon.geometry.coordinates.map((ring: [number, number][]) => ring.map(([lon, lat]) => [lat, lon]));
+  second.match.features[0].properties = { crs: 'EPSG:4326; longitude, latitude' };
+  await writeFile(reportPath, JSON.stringify(report));
+
+  await page.goto('/');
+  const list = page.getByRole('region', { name: 'Choose a change' });
+  const detail = page.getByRole('region', { name: 'Selected change' });
+  for (const ref of ['0041', '0042']) {
+    await list.getByRole('button', { name: 'PL/26/' + ref + ' · Twin Hall' }).click();
+    await expect(detail.getByText('Saved reference geometry did not pass validation.', { exact: false })).toBeVisible();
+    await expect(detail.getByRole('link', { name: 'Agenda item 17.' })).toHaveAttribute('href', agendaUrl + '#AI17');
+    await expect(page.getByRole('button', { name: 'Select PL/26/' + ref + ' · Twin Hall on map' })).toHaveCount(0);
+  }
+  await expect(page.getByRole('button', { name: 'Select Friar Street enhancements on map' })).toBeVisible();
+});

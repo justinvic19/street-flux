@@ -4,7 +4,7 @@ import { resolve } from 'node:path';
 import { z } from 'zod';
 import { coordinateSchema, shapeSchema } from '../../src/catalogue/index.ts';
 import type { AgendaObservations, AgendaSourceIdentity, DiscoveryCheckState, DiscoveryScope, MeetingCheck } from '../../src/exploration/agenda-observations.ts';
-
+import { osmReferenceCrs, osmReferenceTransformation } from './osm.ts';
 import { listedAgendas, listingUrl } from './reading-v2.ts';
 
 export const discoveryDirectory = '.local/reading-discovery';
@@ -122,6 +122,11 @@ export function sameAgendaVersion(a: VersionEvidence, b: VersionEvidence) {
 
 const httpsUrl = z.url({ protocol: /^https$/ });
 const agendaSource = z.object({ url: httpsUrl, meetingDate: z.iso.date() });
+const osmId = z.number().int().positive();
+const osmObjectVersion = {
+  version: z.number().int().positive().nullable(),
+  timestamp: z.iso.datetime().nullable(),
+};
 const referenceFeature = z.object({
   type: z.literal('Feature'),
   geometry: z.union([
@@ -129,13 +134,32 @@ const referenceFeature = z.object({
     shapeSchema,
   ]),
   properties: z.object({
-    crs: z.literal('EPSG:4326; longitude, latitude'),
+    osmId,
+    ...osmObjectVersion,
+    objectType: z.enum(['node', 'way']),
+    role: z.string().min(1),
+    crs: z.literal(osmReferenceCrs),
+    transformation: z.literal(osmReferenceTransformation),
+    nodeIds: z.array(osmId).min(1),
+    nodes: z.array(z.object({ id: osmId, ...osmObjectVersion, coordinates: coordinateSchema })).min(1),
     candidateId: z.string().optional(),
   }),
 });
 
 export function validSavedReference(feature: unknown) {
-  return referenceFeature.safeParse(feature).success;
+  const parsed = referenceFeature.safeParse(feature);
+  if (!parsed.success) return false;
+
+  const { geometry, properties: { osmId, objectType, nodeIds, nodes, candidateId } } = parsed.data;
+  if (candidateId && candidateId !== `${objectType}/${osmId}`) return false;
+  if (geometry.type === 'Point' && (objectType !== 'node' || nodeIds[0] !== osmId)) return false;
+  if (geometry.type !== 'Point' && objectType !== 'way') return false;
+  if (geometry.type === 'Polygon' && nodeIds[0] !== nodeIds.at(-1)) return false;
+  const positions = geometry.type === 'Point' ? [geometry.coordinates] :
+    geometry.type === 'Polygon' ? geometry.coordinates[0] : geometry.coordinates;
+  return positions.length === nodes.length && nodes.length === nodeIds.length &&
+    nodes.every((node, index) => node.id === nodeIds[index] &&
+      node.coordinates[0] === positions[index][0] && node.coordinates[1] === positions[index][1]);
 }
 // Validate the saved fields used to compare runs and render evidence, retaining the complete parsed reports.
 const observation = z.object({
