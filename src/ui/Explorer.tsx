@@ -25,6 +25,7 @@ export function Explorer({ catalogue, locationId, asOfDate, mapConfig, discovery
   const agendas = discovery?.agendas ?? noAgendas;
   const history = useMemo(() => exploreAgendaHistory(agendas), [agendas]);
   const { observations, meetingLabels } = history;
+  const fixtureLabel = discovery?.fixture ? 'Synthetic fixture observation' : undefined;
   const selectedVersions = selectedId ? history.versions.get(selectedId) : undefined;
   const selectedObservation = selectedVersions?.[0].record;
   const relatedObservations = selectedObservation ? history.applications.get(selectedObservation.applicationKey) ?? [] : [];
@@ -54,9 +55,9 @@ export function Explorer({ catalogue, locationId, asOfDate, mapConfig, discovery
               <span className="geometry-label">{entry.geometryLabel}{selectedId === entry.id ? ' · Selected' : ''}</span>
             </button>
           </li>)}{observations.map((record, i) => <li key={record.id}>
-            <button className={`change-card ${selectedId === record.id ? 'is-selected' : ''}`} aria-label={[observationName(record), formatDate(record.meetingDate), `Agenda item ${record.itemNumber || record.itemId}`, meetingLabels.get(record.id)].filter(Boolean).join(' · ')} aria-pressed={selectedId === record.id} aria-controls="selected-change" onClick={() => select(record.id)}>
+            <button className={`change-card ${selectedId === record.id ? 'is-selected' : ''}`} aria-label={[observationName(record), formatDate(record.meetingDate), `Agenda item ${record.itemNumber || record.itemId}`, meetingLabels.get(record.id), fixtureLabel].filter(Boolean).join(' · ')} aria-pressed={selectedId === record.id} aria-controls="selected-change" onClick={() => select(record.id)}>
               <span className="card-heading"><span className="place-number">{model.entries.length + i + 1}</span><strong>{observationName(record)}</strong></span>
-              <span className="kind">Automatically discovered application observation</span>
+              <span className="kind">{fixtureLabel ?? "Automatically discovered application observation"}</span>
               <span>Committee meeting {formatDate(record.meetingDate)}{meetingLabels.has(record.id) && ` · ${meetingLabels.get(record.id)}`}</span>
               <span className="geometry-label">{matchLabel(record)}{selectedId === record.id ? ' · Selected' : ''}</span>
             </button>

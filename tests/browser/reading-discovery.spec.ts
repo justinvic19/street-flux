@@ -61,7 +61,10 @@ test('check-now finds the agenda and shows its observations with the same eviden
   await expect(page.getByText('3 application observations')).toBeVisible();
   const list = page.getByRole('region', { name: 'Choose a change' });
   await expect(list.getByRole('button', { name: 'PL/20/0099', exact: false })).toHaveCount(0);
-  await list.getByRole('button', { name: 'PL/26/0041 · Twin Hall' }).click();
+  const fixtureCard = list.getByRole('button', { name: 'PL/26/0041 · Twin Hall' });
+  await expect(fixtureCard.getByText('Synthetic fixture observation')).toBeVisible();
+  await expect(fixtureCard).toHaveAccessibleName(/Synthetic fixture observation/);
+  await fixtureCard.click();
   const detail = page.getByRole('region', { name: 'Selected change' });
   await expect(detail.getByText('Repair part of the roof.')).toBeVisible();
   await expect(detail.getByText('GRANT subject to conditions.')).toBeVisible();
