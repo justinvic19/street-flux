@@ -1,8 +1,10 @@
 param([ValidateSet('register', 'enable', 'disable', 'remove', 'status')][string]$Action = 'status')
 $ErrorActionPreference = 'Stop'
-$taskName = 'StreetFlux-AFK-' + $env:USERNAME
 $wrapper = Join-Path $PSScriptRoot 'windows.mjs'
 $node = (Get-Command node.exe).Source
+$project = & $node $wrapper project | ConvertFrom-Json
+if ($LASTEXITCODE -ne 0 -or $project.taskNamePrefix -notmatch '^[A-Za-z0-9][A-Za-z0-9_-]{0,63}$') { throw 'Cannot determine the configured project task identity.' }
+$taskName = $project.taskNamePrefix + '-' + $env:USERNAME
 $task = Get-ScheduledTask -TaskName $taskName -ErrorAction SilentlyContinue
 if ($task -and ($task.Actions.Execute -ne $node -or $task.Actions.Arguments -ne ('"' + $wrapper + '" tick'))) {
     throw 'An unrelated task uses this name. No task was changed.'

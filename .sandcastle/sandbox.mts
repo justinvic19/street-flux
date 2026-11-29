@@ -1,21 +1,21 @@
 import { createWorktree, codex, transferCodexSession, type Sandbox } from '@ai-hero/sandcastle';
 import { docker } from '@ai-hero/sandcastle/sandboxes/docker';
 import { parse } from 'smol-toml';
-import { readFile, writeFile, mkdir, access } from 'node:fs/promises';
+import { readFile, writeFile, mkdir, access, mkdtemp } from 'node:fs/promises';
 import { createHash } from 'node:crypto';
 import { execFile } from 'node:child_process';
-import { promisify } from 'node:util';
+import { promisify, isDeepStrictEqual } from 'node:util';
 import { homedir } from 'node:os';
 import { join, basename } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { assess, readQuota } from './quota.mts';
 import { retainWorkerLock, type Job } from './state.mts';
+import { loadProject, projectInstructions, readContextFile } from './project.mts';
 
 const exec = promisify(execFile);
 export const repoRoot = fileURLToPath(new URL('../', import.meta.url));
 export const quote = (value: string) => "'" + value.replaceAll("'", "'\\''") + "'";
-const ghBinary = process.env.STREETFLUX_HOST_GH_BIN ?? 'gh';
-const roles = ['streetflux_explorer', 'streetflux_implementer', 'streetflux_reviewer'] as const;
+const ghBinary = process.env.AFK_HOST_GH_BIN ?? process.env.STREETFLUX_HOST_GH_BIN ?? 'gh';
 type Effort = 'low' | 'medium' | 'high' | 'xhigh' | 'max';
 type Role = { model: string; effort: Effort };
 export class SandboxSafetyError extends Error {}
@@ -24,62 +24,74 @@ export type Receipt = { ready: boolean; fingerprint: string; checkedAt: string; 
 async function host(command: string, args: string[]) {
   return (await exec(command, args, { cwd: repoRoot, windowsHide: true, timeout: 30000, maxBuffer: 4 * 1024 * 1024 })).stdout.trim();
 }
-async function noActiveSandbox(knownId?: string) {
+async function noActiveSandbox(job: Job, knownId?: string) {
   try {
     if (knownId) {
       const running = (await host('docker', ['ps', '--format', '{{.Names}}'])).split('\n');
       if (running.includes(knownId)) throw new Error(`Owned AFK container still running: ${knownId}`);
     }
-    const active = await host('docker', ['ps', '--filter', 'ancestor=streetflux-afk:0.1', '--format', '{{.Names}}']);
+    const active = await host('docker', ['ps', '--filter', `ancestor=${job.dockerImage}`, '--format', '{{.Names}}']);
     if (active) throw new Error(`AFK containers still running: ${active}`);
   } catch (error) {
     await retainWorkerLock((error as Error).message);
     throw new SandboxSafetyError('Cannot verify that the previous AFK container stopped. Worker lock retained; inspect Docker before continuing.', { cause: error });
   }
 }
-async function role(job: Job, name: typeof roles[number]): Promise<Role> {
-  const document = parse(await readFile(join(job.contextRoot, '.codex/agents', `${name}.toml`), 'utf8'));
+async function role(job: Job, key: keyof Job['roles']): Promise<Role> {
+  const { name, file } = job.roles[key];
+  const document = parse(await readContextFile(job.contextRoot, file));
   const model = document.model; const effort = document.model_reasoning_effort;
-  if (typeof model !== 'string' || !model.startsWith('gpt-') || !['low', 'medium', 'high', 'xhigh', 'max'].includes(String(effort))) throw new Error(`Unsupported hosted routing role: ${name}`);
+  if (document.name !== name || typeof model !== 'string' || !model.startsWith('gpt-') || !['low', 'medium', 'high', 'xhigh', 'max'].includes(String(effort))) throw new Error(`Unsupported hosted routing role: ${name}`);
   return { model, effort: effort as Effort };
 }
 export async function fingerprint(job: Job) {
+  const { configFile, contextRoot, ...configured } = job;
+  if (!configFile || !isDeepStrictEqual(configured, await loadProject(configFile))) throw new Error('Project configuration changed; inspect and configure it again.');
   const hash = createHash('sha256');
-  for (const name of ['main.mts', 'quota.mts', 'sandbox.mts', 'runner.mts', 'state.mts', 'windows.mjs', 'schedule.ps1', 'Dockerfile', 'package-lock.json']) hash.update(await readFile(new URL(name, import.meta.url)));
-  for (const name of roles) hash.update(await readFile(join(job.contextRoot, '.codex/agents', `${name}.toml`)));
-  hash.update(await readFile(join(job.contextRoot, 'docs/agents/model-routing.md')));
-  hash.update(await host('docker', ['image', 'inspect', '--format', '{{.Id}}', 'streetflux-afk:0.1']));
+  for (const name of ['project.mts', 'main.mts', 'quota.mts', 'sandbox.mts', 'runner.mts', 'state.mts', 'windows.mjs', 'schedule.ps1', 'Dockerfile', 'package-lock.json']) hash.update(await readFile(new URL(name, import.meta.url)));
+  hash.update(await readFile(configFile)); hash.update(await projectInstructions(configFile, job));
+  for (const item of Object.values(job.roles)) hash.update(await readContextFile(contextRoot, item.file));
+  hash.update(await readContextFile(contextRoot, job.routingFile));
+  hash.update(await host('docker', ['image', 'inspect', '--format', '{{.Id}}', job.dockerImage]));
   return hash.update(JSON.stringify(job)).digest('hex');
 }
-export const implementationRole = (job: Job) => role(job, 'streetflux_implementer');
+export const implementationRole = (job: Job) => role(job, 'implementer');
 async function open(job: Job, directory: string, branch: string, failSetup = false) {
   if (process.platform === 'win32') throw new Error('Run Sandcastle inside WSL2; native Windows drive-letter mounts are incompatible with this pinned SDK.');
-  const auth = join(process.env.STREETFLUX_HOST_CODEX_HOME ?? join(homedir(), '.codex'), 'auth.json');
+  const remote = await host('git', ['remote', 'get-url', 'origin']);
+  const repository = /^(?:https:\/\/github\.com\/|git@github\.com:)([^/]+\/[^/]+?)(?:\.git)?$/.exec(remote)?.[1];
+  if (repository?.toLowerCase() !== job.repository.toLowerCase()) throw new Error('Configured GitHub repository does not match this checkout origin.');
+  await host('git', ['check-ref-format', '--branch', job.branch]);
+  const auth = join(process.env.AFK_HOST_CODEX_HOME ?? process.env.STREETFLUX_HOST_CODEX_HOME ?? join(homedir(), '.codex'), 'auth.json');
   await access(auth);
-  const context = join(directory, 'context'); await mkdir(context, { recursive: true });
-  for (const name of roles) await writeFile(join(context, `${name}.toml`), await readFile(join(job.contextRoot, '.codex/agents', `${name}.toml`)));
-  await writeFile(join(context, 'model-routing.md'), await readFile(join(job.contextRoot, 'docs/agents/model-routing.md')));
+  const context = await mkdtemp(join(directory, `context-${job.id}-`));
+  for (const [key, item] of Object.entries(job.roles)) {
+    await role(job, key as keyof Job['roles']);
+    await writeFile(join(context, `${item.name}.toml`), await readContextFile(job.contextRoot, item.file));
+  }
+  await writeFile(join(context, 'model-routing.md'), await readContextFile(job.contextRoot, job.routingFile));
+  await writeFile(join(context, 'project-instructions.md'), await projectInstructions(job.configFile, job));
   const token = await host(ghBinary, ['auth', 'token']);
   if (!token) throw new Error('GitHub authentication is unavailable.');
-  await noActiveSandbox();
+  await noActiveSandbox(job);
   const worktree = await createWorktree({ branchStrategy: { type: 'branch', branch, baseBranch: job.base }, cwd: repoRoot });
   try {
     await host('git', ['-C', worktree.worktreePath, 'merge-base', '--is-ancestor', job.base, 'HEAD']);
-  } catch (error) { await worktree.close(); throw new Error('Work branch does not preserve the pinned #13 base.', { cause: error }); }
+  } catch (error) { await worktree.close(); throw new Error('Work branch does not preserve the approved base.', { cause: error }); }
   let sandbox: Sandbox;
   try { sandbox = await worktree.createSandbox({
-    sandbox: docker({ imageName: 'streetflux-afk:0.1', containerUid: 1000, containerGid: 1000,
-      mounts: [{ hostPath: auth, sandboxPath: '/home/agent/host-auth.json', readonly: true }, { hostPath: context, sandboxPath: '/home/agent/streetflux-context', readonly: true }],
+    sandbox: docker({ imageName: job.dockerImage, containerUid: 1000, containerGid: 1000,
+      mounts: [{ hostPath: auth, sandboxPath: '/home/agent/host-auth.json', readonly: true }, { hostPath: context, sandboxPath: '/home/agent/afk-context', readonly: true }],
       env: { GH_TOKEN: token, OPENAI_API_KEY: '', OPENAI_KEY: '' }, cpus: 6, memory: '8g', pidsLimit: 1024 }),
     hooks: { sandbox: { onSandboxReady: [
-      { command: 'mkdir -p "$HOME/.codex/agents" && install -m 600 /home/agent/host-auth.json "$HOME/.codex/auth.json" && cp /home/agent/streetflux-context/streetflux_*.toml "$HOME/.codex/agents/" && printf "%s\\n" "For authorised task routing, read /home/agent/streetflux-context/model-routing.md. Follow project AGENTS.md and unchanged upstream skills. Human acceptance before main merge is required." > "$HOME/.codex/AGENTS.md"' + (failSetup ? ' && false' : '') },
+      { command: 'mkdir -p "$HOME/.codex/agents" && install -m 600 /home/agent/host-auth.json "$HOME/.codex/auth.json" && cp /home/agent/afk-context/*.toml "$HOME/.codex/agents/" && printf "%s\\n" "For authorised task routing, read /home/agent/afk-context/model-routing.md. Read /home/agent/afk-context/project-instructions.md. Follow project AGENTS.md and unchanged upstream skills. Human acceptance before main merge is required." > "$HOME/.codex/AGENTS.md"' + (failSetup ? ' && false' : '') },
     ] } },
-  }); } catch (error) { await noActiveSandbox(); await worktree.close(); throw error; }
+  }); } catch (error) { await noActiveSandbox(job); await worktree.close(); throw error; }
   const closeSandbox = sandbox.close.bind(sandbox);
   sandbox.close = async () => {
     let failure: unknown;
     try { await closeSandbox(); } catch (error) { failure = error; }
-    await noActiveSandbox(sandbox.sandboxId);
+    await noActiveSandbox(job, sandbox.sandboxId);
     const result = await worktree.close();
     if (failure) throw failure;
     return result;
@@ -130,17 +142,20 @@ export async function probe(job: Job, directory: string, signal: AbortSignal, re
   const before = await fingerprint(job);
   const branch = `afk/probe-${Date.now()}`;
   const checks: Record<string, unknown> = {};
-  const selected = await role(job, 'streetflux_implementer');
+  const selected = await role(job, 'implementer');
   let sandbox = await open(job, directory, branch);
   let closed = false;
   try {
     const auth = await checked(sandbox, directory, 'auth', 'codex login status');
     if (!/ChatGPT/i.test(auth)) throw new Error('Sandbox did not confirm ChatGPT subscription authentication.');
     checks.subscription = true;
-    await checked(sandbox, directory, 'github', 'gh api repos/justinvic19/street-flux --jq .full_name');
+    await checked(sandbox, directory, 'github', `gh api repos/${job.repository} --jq .full_name`);
     checks.github = true;
+    const instructions = await checked(sandbox, directory, 'project-instructions', 'cat /home/agent/afk-context/project-instructions.md');
+    if (instructions.trim() !== (await projectInstructions(job.configFile, job)).trim()) throw new Error('Configured project instructions did not reach the sandbox.');
+    checks.projectInstructions = true;
     const discovery = await checked(sandbox, directory, 'discovery', "codex debug prompt-input 'Report runtime capabilities.'");
-    if (!roles.every(name => discovery.includes(name)) || !discovery.includes('mattpocock-skills')) throw new Error('Project roles or upstream plugin were not discovered.');
+    if (!Object.values(job.roles).every(item => discovery.includes(item.name)) || !discovery.includes('mattpocock-skills')) throw new Error('Project roles or upstream plugin were not discovered.');
     checks.discovery = true;
     const skillRoot = '/home/agent/.codex/plugins/cache/mattpocock/mattpocock-skills/1.3.2/skills/engineering';
     for (const name of ['implement', 'implement-spec', 'tdd', 'code-review']) {
@@ -148,11 +163,8 @@ export async function probe(job: Job, directory: string, signal: AbortSignal, re
       if (!contents.includes(`name: ${name}`)) throw new Error(`Installed upstream skill is missing: ${name}`);
     }
     checks.upstreamSkillFiles = ['implement', 'implement-spec', 'tdd', 'code-review'];
-    await checked(sandbox, directory, 'install', 'npm ci --ignore-scripts --no-audit --no-fund', 300000);
-    await checked(sandbox, directory, 'unit', 'npm test', 180000);
-    await checked(sandbox, directory, 'typecheck', 'npm run typecheck');
-    await checked(sandbox, directory, 'lint', 'npm run lint');
-    await checked(sandbox, directory, 'browser', 'npm run test:browser', 300000);
+    await checked(sandbox, directory, 'install', job.verification.install.command, job.verification.install.timeoutSeconds * 1000);
+    for (const check of job.verification.checks) await checked(sandbox, directory, `check-${check.name}`, check.command, check.timeoutSeconds * 1000);
     checks.projectVerification = true;
     await checked(sandbox, directory, 'fixture-write', 'printf "AFK_PROBE_OK\\n" > afk-capability-fixture.txt');
     await checked(sandbox, directory, 'fixture-stage', 'git add -- afk-capability-fixture.txt');
@@ -160,14 +172,14 @@ export async function probe(job: Job, directory: string, signal: AbortSignal, re
     await enoughQuota(reservePercent);
     signal.throwIfAborted();
     const review = await sandbox.run({ agent: provider(selected, directory), signal, maxIterations: 1, logging: { type: 'file', path: join(directory, 'skill-review.log') },
-      prompt: `This is a sandbox compatibility probe, not application implementation. Read ${skillRoot}/implement-spec/SKILL.md to confirm the installed dispatch workflow, without progressing application tickets. Use the installed $mattpocock-skills:code-review skill at ${skillRoot}/code-review/SKILL.md for git diff ${job.base}...HEAD. The independent specification is: the sole new fixture file afk-capability-fixture.txt contains AFK_PROBE_OK followed by a newline; application files are unchanged. Read project AGENTS.md. Follow the upstream two-axis review, spawning exactly two fresh streetflux_reviewer agents with fork_turns none, task_name standards and spec respectively, one axis each, read-only. Follow /home/agent/streetflux-context/model-routing.md. Wait for both actual final reports, then call collaboration.list_agents to evidence that both completed. Only you, the coordinator, may write afk-review-evidence.json with JSON {"standards":{"findings":[],"report":"ACTUAL REPORT"},"spec":{"findings":[],"report":"ACTUAL REPORT"}} populated from the returned reports; report any real findings honestly. Do not otherwise edit files, commit, publish or close issues. Once both reports return, include AFK_SKILLS_OK.` });
+      prompt: `This is a sandbox compatibility probe, not application implementation. Read ${skillRoot}/implement-spec/SKILL.md to confirm the installed dispatch workflow, without progressing application tickets. Use the installed $mattpocock-skills:code-review skill at ${skillRoot}/code-review/SKILL.md for git diff ${job.base}...HEAD. The independent specification is: the sole new fixture file afk-capability-fixture.txt contains AFK_PROBE_OK followed by a newline; application files are unchanged. Read project AGENTS.md. Follow the upstream two-axis review, spawning exactly two fresh ${job.roles.reviewer.name} agents with fork_turns none, task_name standards and spec respectively, one axis each, read-only. Follow /home/agent/afk-context/model-routing.md. Wait for both actual final reports, then call collaboration.list_agents to evidence that both completed. Only you, the coordinator, may write afk-review-evidence.json with JSON {"standards":{"findings":[],"report":"ACTUAL REPORT"},"spec":{"findings":[],"report":"ACTUAL REPORT"}} populated from the returned reports; report any real findings honestly. Do not otherwise edit files, commit, publish or close issues. Once both reports return, include AFK_SKILLS_OK.` });
     if (!review.stdout.includes('AFK_SKILLS_OK')) throw new Error('The upstream review probe did not finish.');
     const session = review.iterations.at(-1);
     if (!session?.sessionId || !session.sessionFilePath) throw new Error('Sandcastle did not capture a resumable session.');
     const transcript = await readFile(session.sessionFilePath, 'utf8');
     const payloads = transcript.split('\n').filter(Boolean).map(line => JSON.parse(line).payload).filter(Boolean);
     const spawns = payloads.filter(payload => payload.type === 'function_call' && /spawn_agent$/.test(payload.name ?? '')).map(payload => JSON.parse(payload.arguments));
-    if (spawns.length !== 2 || !['standards', 'spec'].every(axis => spawns.some(call => call.task_name === axis && call.agent_type === 'streetflux_reviewer' && call.fork_turns === 'none'))) throw new Error('Two fresh routed review axes were not evidenced in the captured session.');
+    if (spawns.length !== 2 || !['standards', 'spec'].every(axis => spawns.some(call => call.task_name === axis && call.agent_type === job.roles.reviewer.name && call.fork_turns === 'none'))) throw new Error('Two fresh routed review axes were not evidenced in the captured session.');
     const lists = payloads.filter(payload => payload.type === 'function_call' && payload.name === 'list_agents');
     const outputs = lists.map(call => payloads.find(payload => payload.type === 'function_call_output' && payload.call_id === call.call_id)?.output ?? '');
     const tables = outputs.map(output => JSON.parse(output).agents ?? []);
@@ -229,11 +241,11 @@ export async function runJob(job: Job, directory: string, signal: AbortSignal, r
     signal.throwIfAborted();
     const auth = await sandbox.exec('codex login status');
     if (auth.exitCode !== 0 || !/ChatGPT/i.test(auth.stdout + auth.stderr)) throw new Error('Subscription authentication is not available in the sandbox.');
-    await checked(sandbox, directory, 'job-install', 'npm ci --ignore-scripts --no-audit --no-fund', 300000);
+    await checked(sandbox, directory, 'job-install', job.verification.install.command, job.verification.install.timeoutSeconds * 1000);
     signal.throwIfAborted();
-    const selected = await role(job, 'streetflux_implementer');
+    const selected = await role(job, 'implementer');
     const result = await sandbox.run({ agent: provider(selected, directory, id => { observedSession = id; }), maxIterations: 1, signal, ...(resumeSession ? { resumeSession } : {}), logging: { type: 'file', path: join(directory, `job-${Date.now()}.log`) },
-      prompt: `Use the installed $mattpocock-skills:implement-spec to implement only https://github.com/justinvic19/street-flux/issues/12 and its approved tickets #13–#15. Reuse existing verified #13 work at ${job.base}; do not duplicate it or reset preserved changes. Continue the dependency frontier using GitHub native dependencies. Follow project AGENTS.md and /home/agent/streetflux-context/model-routing.md, unchanged upstream TDD and fresh independent Standards/Spec review. Use ${job.branch} as the existing integration branch, with implementers in separate worktrees as the upstream skill requires. Return to that integration branch before finishing. Use experiment branches and local integration only. Preserve source evidence, dates, uncertainty and attribution; exclude submitted plans/images and raw source documents from commits or tracker comments. Recommendations do not prove permission/delivery. No push, main changes, deployment, paid fallback or reset redemption. If recovering without captured conversation, inspect the preserved branch/diff and actual verification artifacts before continuing; do not start over. Stop for a consequential unresolved decision or once the scope is ready for human acceptance. End with the exact final line AFK_READY_FOR_HUMAN ${job.branch} FULL_40_CHARACTER_COMMIT_SHA only when the full approved scope has been verified and independently reviewed; otherwise explain the blocker. Completion wording alone is not human acceptance.` });
+      prompt: `Use the installed $mattpocock-skills:implement-spec to implement only https://github.com/${job.repository}/issues/${job.spec} and its approved tickets ${job.tickets.map(number => `#${number}`).join(", ")}. Preserve existing approved work at ${job.base}; do not repeat completed tickets or reset preserved changes. Continue the dependency frontier using GitHub native dependencies. Follow project AGENTS.md and /home/agent/afk-context/model-routing.md, unchanged upstream TDD and fresh independent Standards/Spec review. Use ${job.branch} as the existing integration branch, with implementers in separate worktrees as the upstream skill requires. Return to that integration branch before finishing. Use experiment branches and local integration only. Read /home/agent/afk-context/project-instructions.md for project-specific constraints. Project configuration and instructions do not waive TDD, required independent reviews, explicit pauses, approved scope or human acceptance. No push, main changes, deployment, paid fallback or reset redemption. If recovering without captured conversation, inspect the preserved branch/diff and actual verification artifacts before continuing; do not start over. Stop for a consequential unresolved decision or once the scope is ready for human acceptance. End with the exact final line AFK_READY_FOR_HUMAN ${job.branch} FULL_40_CHARACTER_COMMIT_SHA only when the full approved scope has been verified and independently reviewed; otherwise explain the blocker. Completion wording alone is not human acceptance.` });
     capturedSession = result.iterations.at(-1)?.sessionFilePath;
     const actualBranch = await sandbox.exec('git branch --show-current');
     if (actualBranch.exitCode !== 0 || actualBranch.stdout.trim() !== job.branch) throw new Error('Upstream returned on a different integration branch; inspect its preserved work before accepting.');

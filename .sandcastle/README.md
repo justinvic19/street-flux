@@ -2,7 +2,7 @@
 
 This pilot wraps pinned Sandcastle 0.14.1 with subscription quota, a persistent pause and a single-worker lock. Matt's installed, unchanged `implement-spec` skill owns ticket progression, TDD and independent review. This is separate from the application's council-agenda schedule. Application code is unchanged by this harness.
 
-The only configured application scope is spec #12, tickets #13–#15. Ticket #13 already exists in base commit `aae146a`; dispatch stops for human acceptance and tracker reconciliation while that issue remains open. The harness does not accept, close or repeat it. Implementation uses the existing hosted implementation role; fresh independent reviews use the review role. Local coding agents remain disabled.
+The included [StreetFlux configuration](project.json) selects spec #12, tickets #13–#15 and the existing #13 base/acceptance blocker. The runner can instead use another reviewed project configuration. It does not accept, close or repeat an existing delivery merely because it is configured. Implementation uses the configured hosted implementation role; fresh independent reviews use the configured review role. Local coding agents remain disabled.
 
 ## How the pieces fit together
 
@@ -36,7 +36,11 @@ flowchart TD
 
 | File | What it owns |
 | --- | --- |
-| [main.mts](main.mts) | Public commands, configured spec/ticket scope, readiness checks and explicit arming. The pilot allowlist is here; this is not an arbitrary-backlog worker. |
+| [project.json](project.json) | Reviewed repository, approved scope/base/branch, prior-delivery blockers, model-role paths/names, verification commands, Docker image and timer identity. This is the project-specific configuration. |
+| [project.mts](project.mts) | Configuration validation and bounded file resolution. Unknown options, unsupported versions and invalid paths/scope fail closed. |
+| [project-instructions.md](project-instructions.md) | StreetFlux's additional source/data constraints. Each project's configuration selects its own instructions file. |
+| [project.example.json](project.example.json), [examples/instructions.md](examples/instructions.md) | Copyable second-project configuration and instructions, with generic model-role files under `examples/roles/`. |
+| [main.mts](main.mts) | Public commands, configuring the approved job, readiness checks and explicit arming. This remains an explicit-scope runner, not an arbitrary-backlog worker. |
 | [quota.mts](quota.mts) | `fiveHourReservePercent = 15`, actual quota reads, account/window validation and reset-plus-30-seconds calculation. |
 | [runner.mts](runner.mts) | Dispatch gates, in-flight quota/control monitoring, 45-minute invocation limit, checkpoint consumption and human acceptance states. |
 | [sandbox.mts](sandbox.mts) | Read model roles, call Sandcastle, prepare auth/routing, run readiness probes and construct the upstream implementation prompt. Its `provider()` function is the current provider-selection seam. |
@@ -49,7 +53,7 @@ flowchart TD
 | Ignored `runtime/windows.json` in the Windows checkout | Local WSL distribution, Linux checkout and executable/auth-cache paths; this is not the quota or model policy. |
 | Ignored `runtime/` in the Linux checkout | Actual job state, readiness receipt, locks, logs, sessions and checkpoints. Use `status` to inspect the job rather than changing these files to clear a gate. |
 
-Model policy is read from the configured **`contextRoot`**, currently the original Windows project checkout, rather than inferred from ticket difficulty:
+Role files and the routing policy are selected by `project.json` and read relative to configured **`contextRoot`**, currently the original Windows project checkout. They are not inferred from ticket difficulty. The included StreetFlux settings are:
 
 | Work | Role file relative to `contextRoot` | Current setting |
 | --- | --- | --- |
@@ -57,9 +61,57 @@ Model policy is read from the configured **`contextRoot`**, currently the origin
 | Implementation and the hosted harness invocation | `.codex/agents/streetflux_implementer.toml` | `gpt-6.2-sol`, medium reasoning |
 | Fresh independent Standards and Spec reviews | `.codex/agents/streetflux_reviewer.toml` | `gpt-6.2-sol`, high reasoning |
 
-`docs/agents/model-routing.md` in that context root explains the policy; the TOML files hold the actual model/effort settings. The adapter reads them and stages them into the sandbox. There is no automatic difficulty classifier, cheapest-model selection or autonomous local coding route. Merely editing the written table does not change the TOML settings.
+`routingFile` explains the policy; the TOML files hold the actual model/effort settings. Each role's TOML `name` must match its configured name. The adapter reads and stages only the selected project files into a fresh context directory, so another project's old role files are not inherited. There is no automatic difficulty classifier, cheapest-model selection or autonomous local coding route. Merely editing the written table does not change the TOML settings.
 
 Readiness fingerprints include runtime source, the image identity, routing files and configured job. Changes to those inputs require a new probe before arming. Keep the Windows source and installed Linux controller aligned; editing the Windows copy alone does not update the running controller. A README-only edit does not change that fingerprint.
+
+## Reuse in another project
+
+Portability here means another GitHub project using the same Node 24.19, Windows/WSL2, Docker and Codex setup. It does not claim native Windows sandbox support, all-OS support, another provider, or a successful feature implementation in a second real product. A clean runner copy and second Git-checkout configuration are covered by CLI tests; each real destination still needs its own readiness probe.
+
+1. **Copy source, not the installed runtime.** Export the committed runner from its source checkout:
+
+   ```powershell
+   New-Item -ItemType Directory -Force .local/exports | Out-Null
+   git archive --format=zip --output .local/exports/afk-runner.zip HEAD .sandcastle
+   ```
+
+   Extract that archive into the destination project's root. Choose a destination without an existing `.sandcastle` directory; preserve any existing setup before replacing files. The archive contains tracked source and examples. Do not copy `node_modules`, `runtime`, auth caches, `.env`, logs, sessions, checkpoints or worktrees. A new installation must begin unconfigured and unarmed.
+
+2. **Replace the project configuration.** In the destination:
+
+   ```powershell
+   Copy-Item .sandcastle/project.example.json .sandcastle/project.json
+   ```
+
+   Edit the repository, approved spec/ticket numbers, full 40-character base commit, integration branch, verification commands and project instructions. Use a unique `id`, `dockerImage` and `taskNamePrefix` for each project. `requiredClosedIssues` lists existing deliveries that must be reconciled before implementation; the example starts with none. The example roles and policy are already included in the source bundle. Review their models against your account and the destination project's rules.
+
+   `roles.*.file` and `routingFile` are relative to `contextRoot`; `instructionsFile` is relative to the configuration file. These file paths must remain inside those roots, including after symlink resolution. The configured branch must be an `afk/` branch. `base` is a Git commit in that project's history, not StreetFlux's base or an example placeholder. Verification commands are trusted owner configuration executed in the sandbox; review them before authorising a run.
+
+3. **Prepare the destination runtime.** Commit the reviewed `.sandcastle` source/configuration on a destination experiment branch before making the Linux controller clone. Clone that destination repository onto WSL's Linux filesystem, set its `origin` to the configured GitHub repository, install this package there with `npm ci --prefix .sandcastle`, and build the configured image:
+
+   ```text
+   docker build -t YOUR-PROJECT-IMAGE .sandcastle
+   ```
+
+   Run that build from the Linux clone root. Adapt the Dockerfile if the destination needs additional tools; the supplied image includes Node and Chrome, not every language toolchain. Keep the image's `agent` user/home and UID/GID 1000 compatible with the adapter. Do not copy application dependencies from Windows into Linux. If the Windows source is a linked Git worktree, clone from the normal repository root or a Git bundle; a Windows `.git` worktree pointer is not a portable Linux path.
+
+4. **Create fresh machine settings.** On the destination Windows checkout, create the ignored `runtime/windows.json` described below, pointing to the destination Linux clone and your existing native Codex/GitHub executables and authentication location. Do not copy another project's job state. Use the actual destination Windows project as `contextRoot` so the configured role and policy files exist there. GitHub CLI must have access to that repository; the adapter refuses a repository/origin mismatch before inference.
+
+5. **Configure, verify and explicitly start.** From the destination Windows project root:
+
+   ```powershell
+   node .sandcastle/windows.mjs configure --context-root /mnt/c/Code/YOUR-PROJECT
+   node .sandcastle/windows.mjs project
+   node .sandcastle/windows.mjs probe
+   node .sandcastle/windows.mjs arm
+   & ./.sandcastle/schedule.ps1 register
+   & ./.sandcastle/schedule.ps1 enable
+   ```
+
+   `configure` reads `.sandcastle/project.json` by default. `configure --project PATH` selects an alternate reviewed configuration; that selection is saved with the job. `--project` cannot override a job during `tick`, and the model cannot broaden scope by supplying new issue numbers. The older `--spec`/`--base` options, if supplied, must match the configuration. `project` shows the saved job's settings, or validates the default configuration before a job exists.
+
+Disable a project's timer before replacing its configuration or controller source. Keep its Windows and Linux copies aligned, configure the reviewed job again, and rerun readiness when inputs change. Human/failure/crash blocks require inspection; portability does not clear them. The StreetFlux installation must retain its #13 blocker during migration. Upstream skills are unchanged, and each project still has separate worktrees, state, verification and human acceptance.
 
 ## Runtime
 
@@ -81,25 +133,26 @@ Windows uses `node .sandcastle/windows.mjs COMMAND`. Its ignored `.sandcastle/ru
 
 The controller reads live quota through the already logged-in native Windows Codex app-server. Each container receives only a read-only mount of the subscription auth cache and a snapshot of routing instructions, then copies auth to its private home. A GitHub token is passed in memory through Docker environment. Docker administrators can inspect that environment; do not share container metadata or logs. Never copy credentials into an image, source tree, Git commit or tracker comment. API-key variables are cleared, and sandbox login must report ChatGPT.
 
-For direct WSL use, the equivalent environment variables are `STREETFLUX_CODEX_BIN`, `STREETFLUX_HOST_CODEX_HOME` and `STREETFLUX_HOST_GH_BIN`. Run `node .sandcastle/main.mts COMMAND`. Keep Windows and Linux harness sources aligned; any readiness fingerprint change requires a new probe.
+For direct WSL use, the equivalent environment variables are `AFK_CODEX_BIN`, `AFK_HOST_CODEX_HOME` and `AFK_HOST_GH_BIN`. The former `STREETFLUX_*` names remain accepted as compatibility fallbacks. Run `node .sandcastle/main.mts COMMAND`. Keep Windows and Linux harness sources aligned; any readiness fingerprint change requires a new probe.
 
 ## Commands
 
 | Command | Effect |
 | --- | --- |
 | `status` | Read saved status; never starts an agent. |
+| `project` | Show the configured job's project settings, or validate the default project file before configuration. |
 | `plan` | Read-only dispatch decision including scope/readiness, pause, quota and the existing #13 blocker when armed. |
 | `quota` | Read live subscription allowance and the dispatch decision. |
-| `configure --spec 12 --base aae146a --context-root /mnt/c/Code/street-flux` | Set the approved scope; leave it unarmed and retain a user pause. |
+| `configure --context-root WORKSPACE [--project PATH]` | Load the reviewed project scope; leave it unarmed and retain a user pause. |
 | `probe` | Run real authentication, skills, application tests/browser checks, routed fresh reviews and recovery checks on a disposable named branch. Uses subscription quota. Disable and resume first. |
 | `probe --spend-reserve` | Only with explicit owner authorisation: spend the remaining allowance on this setup probe. Does not change normal dispatch's 15% reserve or override exhausted weekly quota. |
 | `check-ready` | Confirm the receipt matches this harness, image, routing and job. |
 | `arm` | Explicitly permit bounded dispatch after matching readiness and live quota. A known quota stop arms a wait until its reset; unknown quota refuses arming. Does not clear a pause. |
-| `tick` | At most one upstream invocation, on `afk/spec-12`, with a 45-minute limit. |
+| `tick` | At most one upstream invocation on the configured integration branch, with a 45-minute limit. |
 | `pause` | Persist a pause; a running job observes it approximately every two seconds. |
 | `resume` | Clear only the user-pause flag. Does not arm, accept work or clear material blockers. |
 | `disable` | Disarm; an active job observes it and stops. |
-| `accept --note "Inspection details"` | Record human acceptance only for a returned delivery candidate, unchanged branch commit and all three reconciled tickets. Never accepts a blocker or merges anything. |
+| `accept --note "Inspection details"` | Record human acceptance only for a returned delivery candidate, unchanged branch commit and all configured tickets reconciled. Never accepts a blocker or merges anything. |
 
 Windows Task Scheduler can invoke the wrapper every ten minutes. `powershell -File .sandcastle/schedule.ps1 register` requires matching readiness and registers an **initially disabled**, current-user, least-privilege task. After explicitly arming/resuming, use `enable`. `disable` disarms and disables that task; `remove` disarms and removes only the owned task. It refuses to overwrite an unrelated task. The owner must remain logged in and the laptop awake, with Docker available. No password, automatic login or wake timer is configured.
 

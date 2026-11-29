@@ -13,8 +13,8 @@ for (const name of ['distro', 'linuxRepository', 'codexBinary', 'codexHome', 'gh
   if (typeof config[name] !== 'string' || !config[name]) throw new Error(`Invalid installation: ${name}`);
 }
 const child = spawn('wsl.exe', ['--distribution', config.distro, '--exec', '/usr/bin/env',
-  `STREETFLUX_CODEX_BIN=${config.codexBinary}`, `STREETFLUX_HOST_CODEX_HOME=${config.codexHome}`,
-  `STREETFLUX_HOST_GH_BIN=${config.ghBinary}`, 'node', `${config.linuxRepository}/.sandcastle/main.mts`, ...args,
+  `AFK_CODEX_BIN=${config.codexBinary}`, `AFK_HOST_CODEX_HOME=${config.codexHome}`,
+  `AFK_HOST_GH_BIN=${config.ghBinary}`, 'node', `${config.linuxRepository}/.sandcastle/main.mts`, ...args,
 ], { stdio: 'inherit', windowsHide: true });
 child.on('error', error => { console.error(error.message); process.exitCode = 1; });
 child.on('exit', code => { process.exitCode = code ?? 1; });

@@ -3,8 +3,9 @@ import { join } from 'node:path';
 import { randomUUID } from 'node:crypto';
 import { fileURLToPath } from 'node:url';
 import { setTimeout } from 'node:timers/promises';
+import type { Project } from './project.mts';
 
-export type Job = { spec: 12; tickets: number[]; base: string; branch: string; contextRoot: string };
+export type Job = Project & { contextRoot: string; configFile: string };
 export type State = {
   armed: boolean; paused: boolean; phase: string; job?: Job; control?: number;
   attempt?: string; model?: string; sessionId?: string; sessionFilePath?: string;

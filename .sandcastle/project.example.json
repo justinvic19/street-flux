@@ -1,0 +1,27 @@
+{
+  "version": 1,
+  "id": "example-project",
+  "repository": "example-owner/example-project",
+  "spec": 1,
+  "tickets": [2, 3],
+  "base": "1111111111111111111111111111111111111111",
+  "branch": "afk/spec-1",
+  "requiredClosedIssues": [],
+  "dockerImage": "example-project-afk:0.1",
+  "taskNamePrefix": "ExampleProject-AFK",
+  "roles": {
+    "explorer": { "name": "afk_explorer", "file": ".sandcastle/examples/roles/afk_explorer.toml" },
+    "implementer": { "name": "afk_implementer", "file": ".sandcastle/examples/roles/afk_implementer.toml" },
+    "reviewer": { "name": "afk_reviewer", "file": ".sandcastle/examples/roles/afk_reviewer.toml" }
+  },
+  "routingFile": ".sandcastle/examples/model-routing.md",
+  "instructionsFile": "examples/instructions.md",
+  "verification": {
+    "install": { "command": "npm ci --ignore-scripts --no-audit --no-fund", "timeoutSeconds": 300 },
+    "checks": [
+      { "name": "test", "command": "npm test", "timeoutSeconds": 180 },
+      { "name": "typecheck", "command": "npm run typecheck", "timeoutSeconds": 180 },
+      { "name": "lint", "command": "npm run lint", "timeoutSeconds": 180 }
+    ]
+  }
+}

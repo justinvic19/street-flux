@@ -4,12 +4,14 @@ import { parseArgs } from 'node:util';
 import { fileURLToPath } from 'node:url';
 import { assess, readQuota, type Snapshot } from './quota.mts';
 import { readState, updateState, workerLock } from './state.mts';
+import { loadProject, defaultProjectFile } from './project.mts';
 
 const { values, positionals } = parseArgs({ allowPositionals: true, options: {
   'state-dir': { type: 'string', default: fileURLToPath(new URL('./runtime/', import.meta.url)) },
   input: { type: 'string' },
   note: { type: 'string' },
   'spend-reserve': { type: 'boolean', default: false },
+  project: { type: 'string' },
   spec: { type: 'string' }, base: { type: 'string' }, 'context-root': { type: 'string' },
 } });
 const directory = resolve(values['state-dir']!);
@@ -22,10 +24,12 @@ async function ready(job: NonNullable<Awaited<ReturnType<typeof readState>>['job
 }
 async function main() {
   const command = positionals[0] ?? 'status';
+  if (values.project && !['configure', 'project'].includes(command)) throw new Error('--project selects configuration only for configure or project; it cannot override an active job.');
   if (values['spend-reserve'] && command !== 'probe') throw new Error('--spend-reserve is only permitted for an explicitly authorised setup probe.');
   if (values.input && command !== 'quota') throw new Error('--input is only permitted for the read-only quota command.');
   const current = await readState(directory);
   switch (command) {
+    case 'project': return current.job?.configFile && !values.project ? current.job : loadProject(values.project ? resolve(values.project) : defaultProjectFile);
     case 'status': return current;
     case 'accept': {
       const release = await workerLock(directory);
@@ -53,12 +57,14 @@ async function main() {
     case 'resume': return updateState(directory, state => ({ ...state, control: (state.control ?? 0) + 1, paused: false }));
     case 'disable': return updateState(directory, state => ({ ...state, control: (state.control ?? 0) + 1, armed: false }));
     case 'configure': {
-      if (values.spec !== '12') throw new Error('This pilot permits only spec #12 and its approved tickets #13–#15.');
-      if (!values.base || !values['context-root']) throw new Error('Provide --base COMMIT and --context-root WORKSPACE.');
-      if (!['aae146a', 'aae146a2da6c917f187208c10698fd54c51b7736'].includes(values.base)) throw new Error('The pilot base must preserve the pinned #13 delivery at aae146a.');
+      const configFile = values.project ? resolve(values.project) : defaultProjectFile;
+      const project = await loadProject(configFile);
+      if (values.spec && values.spec !== String(project.spec)) throw new Error(`This configuration permits only spec #${project.spec}.`);
+      if (values.base && !project.base.startsWith(values.base)) throw new Error('The base must match the approved project configuration.');
+      if (!values['context-root']) throw new Error('Provide --context-root WORKSPACE.');
       const release = await workerLock(directory);
       try {
-        return await updateState(directory, state => ({ armed: false, control: (state.control ?? 0) + 1, paused: state.paused, phase: 'configured', job: { spec: 12, tickets: [13, 14, 15], base: 'aae146a2da6c917f187208c10698fd54c51b7736', branch: 'afk/spec-12', contextRoot: resolve(values['context-root']!) } }));
+        return await updateState(directory, state => ({ armed: false, control: (state.control ?? 0) + 1, paused: state.paused, phase: 'configured', job: { ...project, configFile, contextRoot: resolve(values['context-root']!) } }));
       } finally { await release(); }
     }
     case 'arm': {

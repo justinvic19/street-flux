@@ -11,7 +11,7 @@ const exec = promisify(execFile);
 export async function acceptDelivery(directory: string, note: string) {
   const state = await readState(directory);
   if (!state.job || !state.delivery || state.phase !== 'awaiting-acceptance') throw new Error('Missing delivery checkpoint.');
-  const results = await Promise.allSettled(state.job.tickets.map(number => exec(process.env.STREETFLUX_HOST_GH_BIN ?? 'gh', ['issue', 'view', String(number), '--repo', 'justinvic19/street-flux', '--json', 'state'], { timeout: 30000, windowsHide: true })));
+  const results = await Promise.allSettled(state.job.tickets.map(number => exec(process.env.AFK_HOST_GH_BIN ?? process.env.STREETFLUX_HOST_GH_BIN ?? 'gh', ['issue', 'view', String(number), '--repo', state.job!.repository, '--json', 'state'], { timeout: 30000, windowsHide: true })));
   if (results.some(result => result.status !== 'fulfilled' || JSON.parse(result.value.stdout).state !== 'CLOSED')) throw new Error('Every approved ticket must be reconciled as closed before recording acceptance.');
   const head = (await exec('git', ['-C', repoRoot, 'rev-parse', state.delivery.branch], { timeout: 30000 })).stdout.trim();
   if (head !== state.delivery.commit) throw new Error('The delivery branch changed; inspect the new commit before accepting.');
@@ -28,8 +28,10 @@ export async function dispatchDecision(directory: string) {
   const decision = assess(await readQuota());
   if (!decision.eligible) return { ...decision, phase: decision.nextCheckAt ? 'quota-waiting' : 'needs-human' };
   if (!state.job) throw new Error('Missing approved job.');
-  const prior = await exec(process.env.STREETFLUX_HOST_GH_BIN ?? 'gh', ['issue', 'view', '13', '--repo', 'justinvic19/street-flux', '--json', 'state'], { windowsHide: true, timeout: 30000 });
-  if (JSON.parse(prior.stdout).state !== 'CLOSED') return { eligible: false, phase: 'needs-human', nextCheckAt: null, reason: 'Existing #13 delivery awaits human acceptance and tracker reconciliation; it will not be dispatched again.' };
+  for (const number of state.job.requiredClosedIssues) {
+    const prior = await exec(process.env.AFK_HOST_GH_BIN ?? process.env.STREETFLUX_HOST_GH_BIN ?? 'gh', ['issue', 'view', String(number), '--repo', state.job.repository, '--json', 'state'], { windowsHide: true, timeout: 30000 });
+    if (JSON.parse(prior.stdout).state !== 'CLOSED') return { eligible: false, phase: 'needs-human', nextCheckAt: null, reason: `Existing #${number} delivery awaits human acceptance and tracker reconciliation; it will not be dispatched again.` };
+  }
   return { eligible: true, reason: 'available', phase: 'configured', nextCheckAt: null };
 }
 export async function tick(directory: string) {
@@ -79,9 +81,9 @@ export async function tick(directory: string) {
   try {
     const result = await runJob(state.job, directory, controller.signal, sessionId);
     const session = result.iterations.at(-1);
-    const completion = /^AFK_READY_FOR_HUMAN afk\/spec-12 ([a-f0-9]{40})$/.exec(result.stdout.trim().split('\n').at(-1) ?? '');
+    const completion = (result.stdout.trim().split('\n').at(-1) ?? '').split(' ');
     const head = (await exec('git', ['-C', repoRoot, 'rev-parse', state.job.branch], { timeout: 30000 })).stdout.trim();
-    const delivery = completion?.[1] === head ? { branch: state.job.branch, commit: head, logFilePath: result.logFilePath } : undefined;
+    const delivery = completion.length === 3 && completion[0] === 'AFK_READY_FOR_HUMAN' && completion[1] === state.job.branch && completion[2] === head && /^[a-f0-9]{40}$/.test(head) ? { branch: state.job.branch, commit: head, logFilePath: result.logFilePath } : undefined;
     return await updateState(directory, latest => ({ ...latest, armed: false, phase: delivery ? 'awaiting-acceptance' : 'needs-human', delivery, sessionId: session?.sessionId, sessionFilePath: session?.sessionFilePath, reason: 'Invocation returned. Inspect its branch, actual checks and independent reviews before accepting or continuing; a completion marker alone proves no delivery.' }));
   } catch (error) {
     if (error instanceof SandboxSafetyError) stop = 'unsafe-teardown';

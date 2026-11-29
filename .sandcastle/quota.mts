@@ -27,7 +27,7 @@ export function assess(snapshot: Snapshot, reservePercent = fiveHourReservePerce
 }
 
 export async function readQuota(): Promise<Snapshot> {
-  const binary = process.env.STREETFLUX_CODEX_BIN ?? (process.platform === 'win32'
+  const binary = process.env.AFK_CODEX_BIN ?? process.env.STREETFLUX_CODEX_BIN ?? (process.platform === 'win32'
     ? join(process.env.APPDATA ?? '', 'npm/node_modules/@openai/codex/node_modules/@openai/codex-win32-x64/vendor/x86_64-pc-windows-msvc/bin/codex.exe') : 'codex');
   const child = spawn(binary, ['app-server', '--stdio'], { windowsHide: true, stdio: ['pipe', 'pipe', 'pipe'] });
   type Waiter = { resolve(value: unknown): void; reject(error: Error): void; timer: NodeJS.Timeout };
@@ -55,7 +55,7 @@ export async function readQuota(): Promise<Snapshot> {
     }) as Promise<T>;
   }
   try {
-    await request('initialize', { clientInfo: { name: 'streetflux_afk', version: '0.1.0' }, capabilities: { experimentalApi: true } });
+    await request('initialize', { clientInfo: { name: 'project_afk', version: '0.1.0' }, capabilities: { experimentalApi: true } });
     child.stdin.write(JSON.stringify({ jsonrpc: '2.0', method: 'initialized' }) + '\n');
     const account = await request<{ account?: { type?: string } }>('account/read', { refreshToken: false });
     const limits = await request<Pick<Snapshot, 'rateLimits' | 'rateLimitsByLimitId'>>('account/rateLimits/read');

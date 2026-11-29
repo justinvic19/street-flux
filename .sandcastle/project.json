@@ -1,0 +1,28 @@
+{
+  "version": 1,
+  "id": "streetflux",
+  "repository": "justinvic19/street-flux",
+  "spec": 12,
+  "tickets": [13, 14, 15],
+  "base": "aae146a2da6c917f187208c10698fd54c51b7736",
+  "branch": "afk/spec-12",
+  "requiredClosedIssues": [13],
+  "dockerImage": "streetflux-afk:0.1",
+  "taskNamePrefix": "StreetFlux-AFK",
+  "roles": {
+    "explorer": { "name": "streetflux_explorer", "file": ".codex/agents/streetflux_explorer.toml" },
+    "implementer": { "name": "streetflux_implementer", "file": ".codex/agents/streetflux_implementer.toml" },
+    "reviewer": { "name": "streetflux_reviewer", "file": ".codex/agents/streetflux_reviewer.toml" }
+  },
+  "routingFile": "docs/agents/model-routing.md",
+  "instructionsFile": "project-instructions.md",
+  "verification": {
+    "install": { "command": "npm ci --ignore-scripts --no-audit --no-fund", "timeoutSeconds": 300 },
+    "checks": [
+      { "name": "unit", "command": "npm test", "timeoutSeconds": 180 },
+      { "name": "typecheck", "command": "npm run typecheck", "timeoutSeconds": 180 },
+      { "name": "lint", "command": "npm run lint", "timeoutSeconds": 180 },
+      { "name": "browser", "command": "npm run test:browser", "timeoutSeconds": 300 }
+    ]
+  }
+}
