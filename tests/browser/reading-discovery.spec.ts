@@ -374,6 +374,10 @@ const childCheck = `
   const run = await checkReadingAgenda({
     ...fixture.options,
     fetch: async url => {
+      if (fixture.pause === 'before-listing' && url === Object.keys(fixture.sources)[0]) {
+        process.send('before listing');
+        await once(process, 'message');
+      }
       if (!Object.hasOwn(fixture.sources, url)) throw new Error('Unexpected source request: ' + url);
       return new Response(fixture.sources[url], { headers: { 'content-type': 'text/html' } });
     },
@@ -382,7 +386,7 @@ const childCheck = `
   process.disconnect();
 `;
 
-async function startCheckProcess(html: string, pause?: 'commit' | 'agenda' | 'listing', { date = '2026-11-28', sources = {} } = {}) {
+async function startCheckProcess(html: string, pause?: 'commit' | 'agenda' | 'listing' | 'before-listing', { date = '2026-11-28', sources = {} } = {}) {
   const path = resolve('tests/fixtures/reading-discovery/references.osm.pbf');
   const child = spawn(process.execPath, ['--input-type=module', '--eval', childCheck], { stdio: ['ignore', 'inherit', 'inherit', 'ipc'] });
   const exited = once(child, 'exit');
@@ -637,10 +641,10 @@ test('an omitted in-scope agenda is a coverage gap even if its first check was i
 });
 
 test('recovery clears current interruption warnings while preserving unfinished check history', async ({ page }, testInfo) => {
-  for (const source of ['listing', 'agenda'] as const) {
+  for (const source of ['before-listing', 'agenda'] as const) {
     const interrupted = await startCheckProcess(revisedAgenda, source);
     try {
-      expect(await interrupted.result).toBe(source + ' retrieved');
+      expect(await interrupted.result).toBe(source === 'before-listing' ? 'before listing' : 'agenda retrieved');
     } finally {
       interrupted.child.kill('SIGKILL');
       await interrupted.exited;
@@ -782,9 +786,9 @@ test('an older check finishing late does not undo recovery of an interrupted sel
   const opening = await startCheckProcess(supportedAgenda, 'listing');
   try {
     expect(await opening.result).toBe('listing retrieved');
-    const interrupted = await startCheckProcess(revisedAgenda, 'listing');
+    const interrupted = await startCheckProcess(revisedAgenda, 'before-listing');
     try {
-      expect(await interrupted.result).toBe('listing retrieved');
+      expect(await interrupted.result).toBe('before listing');
     } finally {
       interrupted.child.kill('SIGKILL');
       await interrupted.exited;
@@ -804,4 +808,20 @@ test('an older check finishing late does not undo recovery of an interrupted sel
     opening.child.kill('SIGKILL');
     await opening.exited;
   }
+});
+
+test('a saved listing identifies its bounded previous targets when selection was interrupted', async ({ page }) => {
+  const interrupted = await startCheckProcess(revisedAgenda, 'listing');
+  try {
+    expect(await interrupted.result).toBe('listing retrieved');
+  } finally {
+    interrupted.child.kill('SIGKILL');
+    await interrupted.exited;
+  }
+  const later = await checkFixture(laterAgenda, { date: '2026-12-02', url: laterAgendaUrl, meetings: decemberListing });
+  expect(later).toMatchObject({ state: 'partial', skipped: [{ url: agendaUrl, meetingDate: '2026-11-04' }] });
+
+  await page.goto('/');
+  await expect(page.getByRole('link', { name: 'Incomplete agenda check for 4 November 2026' })).toHaveAttribute('href', agendaUrl);
+  await expect(page.getByText('No fully successful check saved.')).toBeVisible();
 });

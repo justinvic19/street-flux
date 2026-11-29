@@ -5,7 +5,12 @@ import { z } from 'zod';
 import { coordinateSchema, shapeSchema } from '../../src/catalogue/index.ts';
 import type { AgendaObservations, AgendaSourceIdentity, DiscoveryCheckState, DiscoveryScope, MeetingCheck } from '../../src/exploration/agenda-observations.ts';
 
+import { listedAgendas, listingUrl } from './reading-v2.ts';
+
 export const discoveryDirectory = '.local/reading-discovery';
+export const listingScopeFile = 'listing-scope.json';
+export const agendaLimit = 6;
+export const maxHtmlBytes = 2 * 1024 * 1024;
 export const selectedAgendasFile = 'selected-agendas.json';
 export const agendaFolder = (url: string) => 'source-' + createHash('sha256').update(url).digest('hex');
 
@@ -199,12 +204,33 @@ async function savedAgendaHash(directory: string) {
   return files.map(file => file.match(/^agenda-([a-f\d]{64})\.html$/)?.[1]).find(Boolean) ?? null;
 }
 
+const pendingScope = z.object({
+  listingUrl: z.literal(listingUrl),
+  from: z.iso.date(),
+  through: z.iso.date(),
+  agendaLimit: z.number().int().min(1).max(agendaLimit),
+}).refine(scope => scope.from <= scope.through);
+
+async function recoverPendingSelection(directory: string) {
+  const scope = pendingScope.parse(JSON.parse(await readFile(resolve(directory, listingScopeFile), 'utf8')));
+  const snapshots = (await readdir(directory)).filter(file => /^listing-[a-f\d]{64}\.html$/.test(file));
+  if (snapshots.length !== 1) return [];
+  const [file] = snapshots;
+  const html = await readFile(resolve(directory, file));
+  if (html.length > maxHtmlBytes || createHash('sha256').update(html).digest('hex') !== file.slice(8, -5)) return [];
+  return listedAgendas(html.toString('utf8'), scope.listingUrl, scope.from, scope.through).agendas.slice(0, scope.agendaLimit);
+}
+
+async function pendingAgendas(directory: string, selected: AgendaSourceIdentity[]) {
+  return Promise.all(selected.map(async agenda => ({
+    agenda, agendaHash: await savedAgendaHash(resolve(directory, agendaFolder(agenda.url))),
+  })));
+}
+
 async function readPendingAgendas(directory: string) {
   try {
     const saved = z.array(agendaSource).parse(JSON.parse(await readFile(resolve(directory, selectedAgendasFile), 'utf8')));
-    if (saved.length) return Promise.all(saved.map(async agenda => ({
-      agenda, agendaHash: await savedAgendaHash(resolve(directory, agendaFolder(agenda.url))),
-    })));
+    if (saved.length) return pendingAgendas(directory, saved);
   } catch {
     // No complete multi-meeting selection was saved, or this run used the legacy selection file.
   }
@@ -212,6 +238,8 @@ async function readPendingAgendas(directory: string) {
     const agenda = agendaSource.parse(JSON.parse(await readFile(resolve(directory, 'selected-agenda.json'), 'utf8')));
     return [{ agenda, agendaHash: await savedAgendaHash(directory) }];
   } catch {
+    const selected = await recoverPendingSelection(directory).catch(() => []);
+    if (selected.length) return pendingAgendas(directory, selected);
     return [{ agenda: null, agendaHash: null }];
   }
 }

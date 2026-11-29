@@ -4,12 +4,12 @@ import { resolve } from 'node:path';
 import { setTimeout as delay } from 'node:timers/promises';
 import { z } from 'zod';
 import type { AgendaObservations, AgendaSourceIdentity } from '../../src/exploration/agenda-observations.ts';
-import { listedAgendas, meetingIdentity, parserVersion, readAgenda } from './reading-v2.ts';
+import { listedAgendas, listingUrl, meetingIdentity, parserVersion, readAgenda } from './reading-v2.ts';
 import { matchReferences } from './osm.ts';
-import { agendaCaptures, agendaFolder, canonicalRunRoot, compareCaptureTime, discoveryDirectory, meetingResults, readSavedRuns, sameAgendaVersion, selectedAgendasFile } from './runs.ts';
+import { agendaCaptures, agendaFolder, agendaLimit, canonicalRunRoot, compareCaptureTime, discoveryDirectory, listingScopeFile, maxHtmlBytes, meetingResults, readSavedRuns, sameAgendaVersion, selectedAgendasFile } from './runs.ts';
 import type { Attempt, DiscoveryRun, MeetingResult } from './runs.ts';
 
-export const listingUrl = 'https://democracy.reading.gov.uk/ieListMeetings.aspx?CommitteeId=143';
+export { listingUrl } from './reading-v2.ts';
 export { discoveryDirectory } from './runs.ts';
 export type { DiscoveryRun } from './runs.ts';
 export const frozenOsm = {
@@ -23,8 +23,6 @@ const osmSource = {
 };
 const pilotBounds: [number, number, number, number] = [-1.07, 51.4, -0.89, 51.5];
 const lookbackDays = 90;
-const agendaLimit = 6;
-const maxHtmlBytes = 2 * 1024 * 1024;
 const timeoutMs = 15_000;
 const transientStatuses = new Set([500, 502, 503, 504]);
 const attribution = 'Reading Borough Council, Planning Applications Committee';
@@ -172,6 +170,7 @@ export async function checkReadingAgenda({
   const results: MeetingResult[] = [];
   const skipped: NonNullable<DiscoveryRun['skipped']> = [];
   try {
+    await writeFile(resolve(directory, listingScopeFile), JSON.stringify(scope) + '\n', { flag: 'wx' });
     const listing = await acquire(listingUrl, 'listing');
     const selection = listedAgendas(listing.html, listingUrl, from, through);
     excludedMeetings = selection.excluded;

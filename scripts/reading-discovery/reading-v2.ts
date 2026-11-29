@@ -1,6 +1,7 @@
 ﻿import { z } from 'zod';
 import type { AgendaItemResult, AgendaObservation } from '../../src/exploration/agenda-observations.ts';
 
+export const listingUrl = 'https://democracy.reading.gov.uk/ieListMeetings.aspx?CommitteeId=143';
 export const parserVersion = 'reading-modern-gov-v2';
 
 export function meetingReference(agendaUrl: string) {
