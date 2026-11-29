@@ -719,8 +719,10 @@ test('an alternate live directory displays only live status and reports', async 
   }
   await server.listen();
   const request = globalThis.fetch;
-  const { promise: started, resolve: markStarted } = Promise.withResolvers<void>();
-  const { promise: blocked, resolve: finish } = Promise.withResolvers<void>();
+  let markStarted!: () => void;
+  const started = new Promise<void>(resolve => { markStarted = resolve; });
+  let finish!: () => void;
+  const blocked = new Promise<void>(resolve => { finish = resolve; });
   globalThis.fetch = async () => {
     markStarted();
     await blocked;

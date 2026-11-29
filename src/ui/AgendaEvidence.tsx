@@ -66,8 +66,10 @@ export function AgendaCheck({ discovery, observationCount, applicationCount }: {
     </details>}
     {unreadableReports > 0 && <p>{unreadableReports} saved check {unreadableReports === 1 ? 'report' : 'reports'} could not be read. Saved history may be incomplete.</p>}
     {latestAgenda && <>
-      <p><strong>{observationCount} application {observationCount === 1 ? 'observation' : 'observations'}</strong> · {applicationCount} unique referenced {applicationCount === 1 ? 'application' : 'applications'} {latestProcessed && <>· Last processed meeting {formatDate(latestProcessed.meetingDate)} · <a href={latestProcessed.agendaUrl}>Council agenda</a></>}</p>
-      {latestProcessed && <p>Frozen reference data date: {formatDate(latestProcessed.osm.dataDate?.slice(0, 10) ?? null)}. {latestProcessed.osm.attribution}. <a href={latestProcessed.osm.licence}>ODbL 1.0</a>.</p>}
+      {latestProcessed && <>
+        <p><strong>{observationCount} application {observationCount === 1 ? 'observation' : 'observations'}</strong> · {applicationCount} unique referenced {applicationCount === 1 ? 'application' : 'applications'} · Last processed meeting {formatDate(latestProcessed.meetingDate)} · <a href={latestProcessed.agendaUrl}>Council agenda</a></p>
+        <p>Frozen reference data date: {formatDate(latestProcessed.osm.dataDate?.slice(0, 10) ?? null)}. {latestProcessed.osm.attribution}. <a href={latestProcessed.osm.licence}>ODbL 1.0</a>.</p>
+      </>}
       <details><summary>Agenda item accounting</summary>
         <p>{latestAgenda.unsupported && "Unsupported capture · "}Meeting {formatDate(latestAgenda.meetingDate)} · Retrieved <time dateTime={latestAgenda.retrievedAt}>{retrieval(latestAgenda.retrievedAt)}</time></p>
         <AgendaAccounting agenda={latestAgenda} />
