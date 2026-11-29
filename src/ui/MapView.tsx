@@ -16,12 +16,12 @@ export type MapConfig = {
   labelDirections?: { [id: string]: 'left' | 'right' | 'top' | 'bottom' };
   referenceLabels?: string[];
 };
-type Props = { entries: Entry[]; observations: AgendaObservation[]; meetingLabels: ReadonlyMap<string, string>; selectedId: string | null; config: MapConfig; onSelect: (id: string) => void };
+type Props = { entries: Entry[]; observations: AgendaObservation[]; meetingLabels: ReadonlyMap<string, string>; itemLabels: ReadonlyMap<string, string>; selectedId: string | null; config: MapConfig; onSelect: (id: string) => void };
 type MapPart = { shape: Point | LineString | Polygon; showLabel: boolean };
 type MapEntry = { id: string; name: string; meetingLabel?: string; geometryLabel: string; deliveryEmphasis: boolean; reference: boolean; parts: MapPart[] };
 type Path = { id: string; layer: L.GeoJSON; element: Element };
 
-export default function MapView({ entries, observations, meetingLabels, selectedId, config, onSelect }: Props) {
+export default function MapView({ entries, observations, meetingLabels, itemLabels, selectedId, config, onSelect }: Props) {
   const host = useRef<HTMLDivElement>(null);
   const paths = useRef<Path[]>([]);
   const mapRef = useRef<L.Map | null>(null);
@@ -35,7 +35,7 @@ export default function MapView({ entries, observations, meetingLabels, selected
       ...entries.map(entry => ({ id: entry.id, name: entry.name, geometryLabel: entry.geometryLabel, deliveryEmphasis: entry.deliveryEmphasis,
         reference: false, parts: entry.record.geometry ? [{ shape: entry.record.geometry.shape, showLabel: true }] : [] })),
       ...observations.map(record => ({ id: record.id, name: observationName(record),
-        meetingLabel: [formatDate(record.meetingDate), meetingLabels.get(record.id)].filter(Boolean).join(' · '),
+        meetingLabel: [formatDate(record.meetingDate), meetingLabels.get(record.id), itemLabels.get(record.id)].filter(Boolean).join(' · '),
         geometryLabel: matchLabel(record), deliveryEmphasis: false,
         reference: true, parts: record.match.features.map((feature, index) => ({ shape: feature.geometry,
           showLabel: record.match.state === 'possible' ? Boolean(feature.properties.candidateId) : index === 0 })) })),
@@ -82,7 +82,7 @@ export default function MapView({ entries, observations, meetingLabels, selected
       } }).addTo(map);
       if (showLabel) {
         const label = document.createElement('span');
-        const title = document.createElement('strong'); title.textContent = `${index + 1} ${entry.name}`;
+        const title = document.createElement('strong'); title.textContent = [`${index + 1} ${entry.name}`, itemLabels.get(entry.id)].filter(Boolean).join(" · ");
         const subtitle = document.createElement('span'); subtitle.textContent = entry.geometryLabel;
         const full = document.createElement('span'); full.className = 'map-full-label'; full.append(title, document.createElement('br'), subtitle);
         const short = document.createElement('strong'); short.className = 'map-short-label'; short.textContent = String(index + 1);
@@ -119,7 +119,7 @@ export default function MapView({ entries, observations, meetingLabels, selected
     }); observer.observe(host.current!);
     const controls = paths.current;
     return () => { observer.disconnect(); controls.length = 0; map.remove(); mapRef.current = null; };
-  }, [entries, observations, meetingLabels, config, onSelect]);
+  }, [entries, observations, meetingLabels, itemLabels, config, onSelect]);
 
   useEffect(() => {
     for (const { id, element } of paths.current) {

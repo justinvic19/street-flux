@@ -3,7 +3,7 @@ import type { ReactNode } from 'react';
 import { explore, formatDate } from '../exploration';
 import type { Catalogue } from '../catalogue';
 import type { Entry } from '../exploration';
-import { exploreAgendaHistory, matchLabel, observationName } from '../exploration/agenda-observations';
+import { agendaItemLabel, exploreAgendaHistory, matchLabel, observationName } from '../exploration/agenda-observations';
 import type { AgendaObservations, DiscoveryDisplay } from '../exploration/agenda-observations';
 import { AgendaCheck, ObservationDetail } from './AgendaEvidence';
 import type { MapConfig } from './MapView';
@@ -24,7 +24,7 @@ export function Explorer({ catalogue, locationId, asOfDate, mapConfig, discovery
   const selected = model.entries.find(e => e.id === selectedId);
   const agendas = discovery?.agendas ?? noAgendas;
   const history = useMemo(() => exploreAgendaHistory(agendas), [agendas]);
-  const { observations, meetingLabels } = history;
+  const { observations, meetingLabels, itemLabels } = history;
   const fixtureLabel = discovery?.fixture ? 'Synthetic fixture observation' : undefined;
   const selectedVersions = selectedId ? history.versions.get(selectedId) : undefined;
   const selectedObservation = selectedVersions?.[0].record;
@@ -55,10 +55,10 @@ export function Explorer({ catalogue, locationId, asOfDate, mapConfig, discovery
               <span className="geometry-label">{entry.geometryLabel}{selectedId === entry.id ? ' · Selected' : ''}</span>
             </button>
           </li>)}{observations.map((record, i) => <li key={record.id}>
-            <button className={`change-card ${selectedId === record.id ? 'is-selected' : ''}`} aria-label={[observationName(record), formatDate(record.meetingDate), `Agenda item ${record.itemNumber || record.itemId}`, meetingLabels.get(record.id), fixtureLabel].filter(Boolean).join(' · ')} aria-pressed={selectedId === record.id} aria-controls="selected-change" onClick={() => select(record.id)}>
+            <button className={`change-card ${selectedId === record.id ? 'is-selected' : ''}`} aria-label={[observationName(record), formatDate(record.meetingDate), agendaItemLabel(record), meetingLabels.get(record.id), fixtureLabel].filter(Boolean).join(' · ')} aria-pressed={selectedId === record.id} aria-controls="selected-change" onClick={() => select(record.id)}>
               <span className="card-heading"><span className="place-number">{model.entries.length + i + 1}</span><strong>{observationName(record)}</strong></span>
               <span className="kind">{fixtureLabel ?? "Automatically discovered application observation"}</span>
-              <span>Committee meeting {formatDate(record.meetingDate)}{meetingLabels.has(record.id) && ` · ${meetingLabels.get(record.id)}`}</span>
+              <span>Committee meeting {formatDate(record.meetingDate)}{meetingLabels.has(record.id) && ` · ${meetingLabels.get(record.id)}`}{itemLabels.has(record.id) && ` · ${itemLabels.get(record.id)}`}</span>
               <span className="geometry-label">{matchLabel(record)}{selectedId === record.id ? ' · Selected' : ''}</span>
             </button>
           </li>)}</ul>
@@ -66,7 +66,7 @@ export function Explorer({ catalogue, locationId, asOfDate, mapConfig, discovery
         </section>
         <section aria-labelledby="map-title" className="map-section">
           <div className="section-heading"><h2 id="map-title">Where change is being considered</h2><span aria-label="North is up">N ↑</span></div>
-          <div className="map-frame"><MapFailure><Suspense fallback={<p>Loading map… The list is ready to use.</p>}><MapView entries={model.entries} observations={observations} meetingLabels={meetingLabels} selectedId={selectedId} config={mapConfig} onSelect={select} /></Suspense></MapFailure></div>
+          <div className="map-frame"><MapFailure><Suspense fallback={<p>Loading map… The list is ready to use.</p>}><MapView entries={model.entries} observations={observations} meetingLabels={meetingLabels} itemLabels={itemLabels} selectedId={selectedId} config={mapConfig} onSelect={select} /></Suspense></MapFailure></div>
           <div className="legend"><span><i className="swatch" />Delivery unverified</span><span><i className="swatch strong" />Work reported (dated)</span>{observations.length > 0 && <span><i className="swatch reference-swatch" />Existing reference from an agenda match</span>}</div>
           <p className="map-note">Dashed shapes are approximate locations, not site, demolition or impact boundaries. Numbers match the list. Dark outline = selected. Corridor width is a screen symbol, not an affected area.</p>
           <p className="map-note">Sparse existing-place reference, checked {formatDate(mapConfig.checked)}. No live basemap. <a href={mapConfig.referenceDownload} download="reading-reference.geojson">Reference GeoJSON</a> · <a href={mapConfig.indicativeDownload} download="reading-indicative-geometry.geojson">Indicative GeoJSON</a> · <a href="https://opendatacommons.org/licenses/odbl/1-0/">ODbL 1.0</a></p>

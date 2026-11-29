@@ -636,7 +636,7 @@ test('an omitted in-scope agenda is a coverage gap even if its first check was i
   await expect(page.getByText('No fully successful check saved.')).toBeVisible();
 });
 
-test('recovery clears current interruption warnings while preserving unfinished check history', async ({ page }) => {
+test('recovery clears current interruption warnings while preserving unfinished check history', async ({ page }, testInfo) => {
   for (const source of ['listing', 'agenda'] as const) {
     const interrupted = await startCheckProcess(revisedAgenda, source);
     try {
@@ -659,6 +659,7 @@ test('recovery clears current interruption warnings while preserving unfinished 
   await page.getByText('Earlier interrupted checks', { exact: true }).click();
   await expect(page.getByText('Check ended before the agenda selection was saved.', { exact: false })).toBeVisible();
   await expect(page.getByRole('link', { name: 'Unprocessed captured agenda for 4 November 2026' })).toHaveAttribute('href', agendaUrl);
+  await page.locator('.agenda-check').screenshot({ path: testInfo.outputPath('recovered-interruption-history.png') });
 });
 
 test('a fully unsupported revision retains dated item accounting after recovery', async ({ page }) => {
@@ -749,4 +750,28 @@ test('an alternate live directory displays only live status and reports', async 
     globalThis.fetch = request;
     await server.close();
   }
+});
+
+test('the list, map and overlap controls distinguish repeated applications at different agenda items', async ({ page }, testInfo) => {
+  const duplicateItem = '<tr><td class="mgItemNumberCell"><a name="AI21"></a>21.</td><td><p class="mgAiTitleTxt">PL/26/0041 (FUL) - Twin Hall</p></td></tr>';
+  await checkFixture(revisedAgenda.replace(/<\/table>$/, duplicateItem + '</table>'));
+  await page.goto('/');
+  const list = page.getByRole('region', { name: 'Choose a change' });
+  const item17 = list.getByRole('button', { name: /PL\/26\/0041.*Agenda item 17/ });
+  const item21 = list.getByRole('button', { name: /PL\/26\/0041.*Agenda item 21/ });
+  const detail = page.getByRole('region', { name: 'Selected change' });
+  await expect(item17.getByText('Agenda item 17.', { exact: false })).toBeVisible();
+  await expect(item21.getByText('Agenda item 21.', { exact: false })).toBeVisible();
+
+  const mapControl = page.getByRole('button', { name: /Select PL\/26\/0041.*on map.*Agenda item 21/ }).first();
+  await mapControl.press('Enter');
+  await expect(detail.getByRole('link', { name: 'Agenda item 21.' })).toHaveAttribute('href', agendaUrl + '#AI21');
+
+  await mapControl.scrollIntoViewIfNeeded();
+  const bounds = (await mapControl.boundingBox())!;
+  await page.mouse.click(bounds.x + bounds.width / 2, bounds.y + bounds.height / 2);
+  const choices = page.getByRole('region', { name: 'Overlapping locations' });
+  await choices.screenshot({ path: testInfo.outputPath('same-meeting-items.png') });
+  await choices.getByRole('button', { name: /PL\/26\/0041.*Agenda item 17/ }).click();
+  await expect(detail.getByRole('link', { name: 'Agenda item 17.' })).toHaveAttribute('href', agendaUrl + '#AI17');
 });

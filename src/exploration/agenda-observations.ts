@@ -156,14 +156,20 @@ export function exploreAgendaHistory(agendas: AgendaObservations[]) {
     sameDayObservations.set(applicationAndDate, similar);
   }
   const meetingLabels = new Map<string, string>();
+  const itemLabels = new Map<string, string>();
   for (const similar of sameDayObservations.values()) {
-    if (new Set(similar.map(record => record.meetingReference)).size < 2) continue;
+    const multipleMeetings = new Set(similar.map(record => record.meetingReference)).size > 1;
     for (const record of similar) {
-      if (record.meetingReference) meetingLabels.set(record.id, `Council meeting ${record.meetingReference}`);
+      if (multipleMeetings && record.meetingReference) meetingLabels.set(record.id, `Council meeting ${record.meetingReference}`);
+      const repeatedSite = similar.some(other => other.itemId !== record.itemId && other.site === record.site &&
+        (other.meetingReference ?? other.agendaUrl) === (record.meetingReference ?? record.agendaUrl));
+      if (repeatedSite) itemLabels.set(record.id, agendaItemLabel(record));
     }
   }
-  return { observations, versions, applications, meetingLabels };
+  return { observations, versions, applications, meetingLabels, itemLabels };
 }
+
+export const agendaItemLabel = (record: AgendaObservation) => `Agenda item ${record.itemNumber || record.itemId}`;
 
 export const observationName = (record: AgendaObservation) => `${record.reference} · ${record.site}`;
 
