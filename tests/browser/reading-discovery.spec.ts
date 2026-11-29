@@ -705,3 +705,48 @@ test('invalid saved reference geometry leaves usable agenda evidence and the res
   }
   await expect(page.getByRole('button', { name: 'Select Friar Street enhancements on map' })).toBeVisible();
 });
+
+test('an alternate live directory displays only live status and reports', async ({ page }) => {
+  await checkFixture(supportedAgenda);
+  const fixtureMode = process.env.STREETFLUX_DISCOVERY_FIXTURES;
+  delete process.env.STREETFLUX_DISCOVERY_FIXTURES;
+  let server: Awaited<ReturnType<typeof createServer>>;
+  try {
+    server = await createServer({ server: { host: '127.0.0.1', port: 0, strictPort: true } });
+  } finally {
+    if (fixtureMode !== undefined) process.env.STREETFLUX_DISCOVERY_FIXTURES = fixtureMode;
+  }
+  await server.listen();
+  const request = globalThis.fetch;
+  const { promise: started, resolve: markStarted } = Promise.withResolvers<void>();
+  const { promise: blocked, resolve: finish } = Promise.withResolvers<void>();
+  globalThis.fetch = async () => {
+    markStarted();
+    await blocked;
+    return new Response('Synthetic access refusal', { status: 403 });
+  };
+  const checking = runReadingDiscovery({ check: {
+    outputRoot: process.env.STREETFLUX_DISCOVERY_DIR!, date: '2026-11-28',
+  } });
+  try {
+    await started;
+    await page.goto(server.resolvedUrls!.local[0]);
+    await expect(page.getByText('Discovery check in progress.')).toBeVisible();
+    await expect(page.getByText('No saved committee check yet.')).toBeVisible();
+    await expect(page.getByText('Synthetic fixtures.')).toHaveCount(0);
+    await expect(page.getByRole('button', { name: 'PL/26/0041 · Twin Hall' })).toHaveCount(0);
+    finish();
+    expect(await checking).toMatchObject({ state: 'failed' });
+    await page.reload();
+    await expect(page.getByText('Check failed. Committee listing unavailable: HTTP 403', { exact: false })).toBeVisible();
+    await expect(page.getByText('No fully successful check saved.')).toBeVisible();
+    await page.goto('/');
+    await expect(page.getByText('Synthetic fixtures.')).toBeVisible();
+    await expect(page.getByText('Check failed.', { exact: false })).toHaveCount(0);
+  } finally {
+    finish();
+    await checking;
+    globalThis.fetch = request;
+    await server.close();
+  }
+});

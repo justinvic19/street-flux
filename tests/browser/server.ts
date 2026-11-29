@@ -9,6 +9,7 @@ export default async function setup(config: FullConfig) {
   const options = { host: url.hostname, port: Number(url.port), strictPort: true };
   await mkdir('.local', { recursive: true });
   process.env.STREETFLUX_DISCOVERY_DIR = await mkdtemp(resolve('.local', 'browser-discovery-'));
+  process.env.STREETFLUX_DISCOVERY_FIXTURES = '1';
   if (config.metadata.built) {
     const server = await preview({ preview: options });
     return () => server.close();

@@ -24,16 +24,15 @@ function displayCapture(agenda: AgendaObservations, retrievedAt: string): Agenda
   return { ...agenda, ...captureTime, records, items };
 }
 
-async function readDisplay(directory: string, allowFixtures: boolean): Promise<DiscoveryDisplay> {
+async function readDisplay(directory: string, fixtureMode: boolean): Promise<DiscoveryDisplay> {
   const { completed, pending, unreadable } = await readSavedRuns(directory);
-  const latest = completed.find(run => !run.fixture || allowFixtures);
-  const [schedule, checking] = await Promise.all([
-    readDiscoveryActivity(directory, allowFixtures, 'schedule'),
-    readDiscoveryActivity(directory, allowFixtures, 'check'),
-  ]);
-  const fixture = latest ? latest.fixture : [...pending, ...unreadable].find(run => !run.fixture || allowFixtures)?.fixture ??
-    (allowFixtures && (schedule || checking) ? true : undefined);
+  const fixture = fixtureMode ? true : undefined;
   const checks = completed.filter(run => run.fixture === fixture);
+  const latest = checks[0];
+  const [schedule, checking] = await Promise.all([
+    readDiscoveryActivity(directory, fixtureMode, 'schedule'),
+    readDiscoveryActivity(directory, fixtureMode, 'check'),
+  ]);
   const lastCheck = latest ? {
     finishedAt: latest.finishedAt, state: latest.state, reason: latest.reason, scope: latest.scope,
     meetings: meetingResults(latest).map(({ observations: _, ...meeting }) => meeting),
@@ -80,7 +79,7 @@ async function readDisplay(directory: string, allowFixtures: boolean): Promise<D
     agendas: agendas.reverse(), incompleteChecks, interruptedHistory, unreadableReports, fixture };
 }
 
-export function localDiscoveryDisplay(directory: string, allowFixtures: boolean): Plugin {
+export function localDiscoveryDisplay(directory: string, fixtureMode: boolean): Plugin {
   const serve: NonNullable<Plugin['configureServer']> = server => {
     server.middlewares.use('/_streetflux/reading-discovery', (request, response) => {
       const loopback = ['127.0.0.1', '::1', '::ffff:127.0.0.1'].includes(request.socket.remoteAddress ?? '');
@@ -88,7 +87,7 @@ export function localDiscoveryDisplay(directory: string, allowFixtures: boolean)
         response.writeHead(404).end();
         return;
       }
-      void readDisplay(directory, allowFixtures).then(display => {
+      void readDisplay(directory, fixtureMode).then(display => {
         response.writeHead(200, { 'content-type': 'application/json; charset=utf-8', 'cache-control': 'no-store' }).end(JSON.stringify(display));
       }).catch(() => {
         response.writeHead(500, { 'cache-control': 'no-store' }).end();
