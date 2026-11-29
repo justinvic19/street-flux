@@ -7,8 +7,12 @@ export function meetingReference(agendaUrl: string) {
   return new URL(agendaUrl).searchParams.get('MId') ?? undefined;
 }
 
+export function meetingIdentity(agendaUrl: string) {
+  return meetingReference(agendaUrl) ?? agendaUrl;
+}
+
 export function readingObservationId(applicationKey: string, agendaUrl: string, itemId: string) {
-  return `${applicationKey}:${meetingReference(agendaUrl) ?? agendaUrl}:${itemId}`;
+  return `${applicationKey}:${meetingIdentity(agendaUrl)}:${itemId}`;
 }
 
 const entities: Record<string, string> = {

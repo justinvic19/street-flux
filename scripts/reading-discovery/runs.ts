@@ -40,6 +40,50 @@ interface PendingRun {
   agendaHash: string | null;
 }
 
+interface CaptureTime {
+  retrievedAt: string;
+  requestedAt: string;
+  startedAt: string;
+}
+
+export function compareCaptureTime(a: CaptureTime, b: CaptureTime) {
+  return a.retrievedAt.localeCompare(b.retrievedAt) ||
+    a.requestedAt.localeCompare(b.requestedAt) ||
+    a.startedAt.localeCompare(b.startedAt);
+}
+
+type VersionEvidence = Pick<AgendaObservations, 'agendaUrl' | 'meetingDate' | 'sourceHash'>;
+
+export function agendaCaptures(runs: DiscoveryRun[]) {
+  const timeline = runs.flatMap(run => {
+    if (!run.agenda || (run.state !== 'processed' && run.state !== 'unchanged')) return [];
+    const { url: agendaUrl, meetingDate } = run.agenda;
+    const attempt = run.attempts.find(attempt => attempt.url === agendaUrl);
+    const retrievedAt = run.observations?.retrievedAt ?? attempt?.snapshot?.retrievedAt;
+    const sourceHash = run.observations?.sourceHash ?? attempt?.snapshot?.sha256;
+    if (!retrievedAt || !sourceHash) return [];
+    const evidence: VersionEvidence = { agendaUrl, meetingDate, sourceHash };
+    return [{ run, evidence, retrievedAt, requestedAt: attempt?.requestedAt ?? run.startedAt, startedAt: run.startedAt }];
+  }).sort((a, b) => compareCaptureTime(a, b) ||
+    a.run.finishedAt.localeCompare(b.run.finishedAt) ||
+    a.evidence.agendaUrl.localeCompare(b.evidence.agendaUrl) ||
+    a.evidence.sourceHash.localeCompare(b.evidence.sourceHash));
+
+  // An unchanged check still observed bytes. A concurrently saved revision can make that capture a transition.
+  const parsed = new Map<string, { observations: AgendaObservations; reason: string | null }>();
+  return timeline.flatMap(({ run, ...capture }) => {
+    const { agendaUrl, meetingDate, sourceHash } = capture.evidence;
+    const key = JSON.stringify([agendaUrl, meetingDate, sourceHash]);
+    if (run.observations) parsed.set(key, { observations: run.observations, reason: run.reason });
+    const proof = parsed.get(key);
+    return proof ? [{ ...capture, ...proof }] : [];
+  });
+}
+
+export function sameAgendaVersion(a: VersionEvidence, b: VersionEvidence) {
+  return a.agendaUrl === b.agendaUrl && a.meetingDate === b.meetingDate && a.sourceHash === b.sourceHash;
+}
+
 const httpsUrl = z.url({ protocol: /^https$/ });
 const agendaSource = z.object({ url: httpsUrl, meetingDate: z.iso.date() });
 const position = z.tuple([z.number(), z.number()]);
@@ -76,7 +120,10 @@ const report = z.object({
   state: z.enum(['processed', 'unchanged', 'failed', 'no-agenda']),
   reason: z.string().nullable(),
   agenda: agendaSource.nullable(),
-  attempts: z.array(z.object({ url: z.string(), snapshot: z.object({ sha256: z.string() }).nullable() })),
+  attempts: z.array(z.object({
+    url: z.string(), requestedAt: z.iso.datetime(),
+    snapshot: z.object({ sha256: z.string(), retrievedAt: z.iso.datetime() }).nullable(),
+  })),
   observations: z.object({
     agendaUrl: httpsUrl,
     meetingDate: z.iso.date(),

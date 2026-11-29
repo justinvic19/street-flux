@@ -307,6 +307,35 @@ test('the council meeting identity separates same-day observations and survives 
   await detail.getByText('Earlier agenda version', { exact: false }).click();
   await expect(detail.getByRole('region', { name: 'Earlier agenda version', exact: true }).getByRole('link', { name: 'Agenda item 17.' }))
     .toHaveAttribute('href', `${agendaUrl}#AI17`);
+
+  const reverted = await checkFixture(agenda);
+  expect(reverted.state).toBe('processed');
+  await page.reload();
+  await list.getByRole('button', { name: /PL\/26\/0041.*Council meeting 7501/ }).click();
+  await expect(detail.getByText('GRANT subject to conditions.').filter({ visible: true })).toBeVisible();
+  await expect(detail.getByRole('link', { name: 'Agenda item 17.' }).first()).toHaveAttribute('href', `${agendaUrl}#AI17`);
+  await expect(detail.getByText('Earlier agenda version', { exact: false })).toHaveCount(2);
+});
+
+test('map controls distinguish different same-day meetings when their item numbers differ', async ({ page }) => {
+  await checkFixture(agenda);
+  const otherUrl = 'https://democracy.reading.gov.uk/ieListDocuments.aspx?CId=143&MId=7601&Ver=4';
+  const meetings = '<li><a class="mgMeetingTableLnk" href="ieListDocuments.aspx?CId=143&amp;MId=7601&amp;Ver=4">4 Nov 2026 6.30 pm</a> - Agenda</li>';
+  const otherAgenda = revisedAgenda.replace('name="AI17"></a>17.', 'name="AI21"></a>21.');
+  await checkFixture(otherAgenda, { url: otherUrl, meetings });
+  await page.goto('/');
+  const list = page.getByRole('region', { name: 'Choose a change' });
+  const detail = page.getByRole('region', { name: 'Selected change' });
+  await expect(list.getByRole('button', { name: /PL\/26\/0041.*Council meeting 7601/ })).toBeVisible({ timeout: 2000 });
+  const mapControl = page.getByRole('button', { name: 'Select PL/26/0041 · Twin Hall on map · 4 November 2026 · Council meeting 7601', exact: true }).first();
+  await mapControl.press('Enter');
+  await expect(detail.getByRole('link', { name: 'Agenda item 21.' })).toHaveAttribute('href', `${otherUrl}#AI21`);
+  await mapControl.scrollIntoViewIfNeeded();
+  const bounds = (await mapControl.boundingBox())!;
+  await page.mouse.click(bounds.x + bounds.width / 2, bounds.y + bounds.height / 2);
+  const choices = page.getByRole('region', { name: 'Overlapping locations' });
+  await choices.getByRole('button', { name: 'PL/26/0041 · Twin Hall · 4 November 2026 · Council meeting 7501', exact: true }).click();
+  await expect(detail.getByRole('link', { name: 'Agenda item 17.' })).toHaveAttribute('href', `${agendaUrl}#AI17`);
 });
 
 // Run the same check-now entry point in a separate process. Stop at the filesystem
@@ -316,10 +345,20 @@ const childCheck = `
   import fs from 'node:fs/promises';
   import { once } from 'node:events';
   const [fixture] = await once(process, 'message');
-  if (fixture.interrupt) {
+  if (fixture.pause === 'commit') {
     fs.rename = async () => {
       process.send('before report commit');
       await once(process, 'disconnect');
+    };
+    syncBuiltinESMExports();
+  }
+  if (fixture.pause === 'agenda') {
+    const write = fs.writeFile;
+    fs.writeFile = async (path, ...args) => {
+      await write(path, ...args);
+      if (!/agenda-[a-f0-9]+[.]html$/.test(path)) return;
+      process.send('agenda retrieved');
+      await once(process, 'message');
     };
     syncBuiltinESMExports();
   }
@@ -335,7 +374,7 @@ const childCheck = `
   process.disconnect();
 `;
 
-async function startCheckProcess(html: string, interrupt: boolean) {
+async function startCheckProcess(html: string, pause?: 'commit' | 'agenda') {
   const path = resolve('tests/fixtures/reading-discovery/references.osm.pbf');
   const child = spawn(process.execPath, ['--input-type=module', '--eval', childCheck], { stdio: ['ignore', 'inherit', 'inherit', 'ipc'] });
   const exited = once(child, 'exit');
@@ -344,7 +383,7 @@ async function startCheckProcess(html: string, interrupt: boolean) {
     exited.then(([code, signal]) => { throw new Error(`Fixture check exited before reporting (${code}, ${signal})`); }),
   ]);
   child.send({
-    interrupt, listingUrl, listing, agendaUrl, agenda: html,
+    pause, listingUrl, listing, agendaUrl, agenda: html,
     options: {
       outputRoot: process.env.STREETFLUX_DISCOVERY_DIR,
       date: '2026-11-28',
@@ -354,9 +393,62 @@ async function startCheckProcess(html: string, interrupt: boolean) {
   return { child, result, exited };
 }
 
+test('overlapping checks order agenda history by retrieval and check status by completion', async ({ page }) => {
+  const opening = await startCheckProcess(agenda, 'agenda');
+  try {
+    expect(await opening.result).toBe('agenda retrieved');
+    const laterCapture = await checkFixture(revisedAgenda);
+    expect(laterCapture.state).toBe('processed');
+    const result = once(opening.child, 'message');
+    opening.child.send('continue');
+    const [lastCompleted] = await result;
+    expect(await opening.exited).toEqual([0, null]);
+    expect(lastCompleted.state).toBe('processed');
+    expect(lastCompleted.finishedAt > laterCapture.finishedAt).toBe(true);
+
+    await page.goto('/');
+    await expect(page.locator('.agenda-check time').first()).toHaveAttribute('datetime', lastCompleted.finishedAt);
+    await page.getByRole('region', { name: 'Choose a change' }).getByRole('button', { name: 'PL/26/0041 · Twin Hall' }).click();
+    const detail = page.getByRole('region', { name: 'Selected change' });
+    await expect(detail.getByText('REFUSE due to loss of original fabric.')).toBeVisible({ timeout: 2000 });
+    await expect(detail.getByRole('complementary', { name: 'Agenda evidence' }).locator('time').last())
+      .toHaveAttribute('datetime', laterCapture.attempts[1].snapshot!.retrievedAt);
+    await detail.getByText('Earlier agenda version', { exact: false }).click();
+    await expect(detail.getByRole('region', { name: 'Earlier agenda version', exact: true }).getByText('GRANT subject to conditions.')).toBeVisible();
+    expect((await checkFixture(revisedAgenda)).state).toBe('unchanged');
+  } finally {
+    opening.child.kill('SIGKILL');
+    await opening.exited;
+  }
+});
+
+test('an unchanged check retains its capture when an intervening revision finishes later', async ({ page }) => {
+  await checkFixture(agenda);
+  const intervening = await startCheckProcess(revisedAgenda, 'agenda');
+  try {
+    expect(await intervening.result).toBe('agenda retrieved');
+    const latest = await checkFixture(agenda);
+    expect(latest.state).toBe('unchanged');
+    const result = once(intervening.child, 'message');
+    intervening.child.send('continue');
+    expect((await result)[0].state).toBe('processed');
+    expect(await intervening.exited).toEqual([0, null]);
+
+    await page.goto('/');
+    await page.getByRole('region', { name: 'Choose a change' }).getByRole('button', { name: 'PL/26/0041 · Twin Hall' }).click();
+    const detail = page.getByRole('region', { name: 'Selected change' });
+    await expect(detail.getByRole('complementary', { name: 'Agenda evidence' }).locator('time').last())
+      .toHaveAttribute('datetime', latest.attempts[1].snapshot!.retrievedAt, { timeout: 2000 });
+    await expect(detail.getByText('Earlier agenda version', { exact: false })).toHaveCount(2);
+  } finally {
+    intervening.child.kill('SIGKILL');
+    await intervening.exited;
+  }
+});
+
 test('interrupted report publication preserves the last finished check and a fresh checker can process the revision', async ({ page }) => {
   const first = await checkFixture(agenda);
-  const stopped = await startCheckProcess(revisedAgenda, true);
+  const stopped = await startCheckProcess(revisedAgenda, 'commit');
   try {
     expect(await stopped.result).toBe('before report commit');
   } finally {
@@ -383,7 +475,7 @@ test('interrupted report publication preserves the last finished check and a fre
     await expect(page.getByRole('link', { name: 'Incomplete agenda check for 4 November 2026' }))
       .toHaveAttribute('href', agendaUrl, { timeout: 2000 });
 
-    const restarted = await startCheckProcess(revisedAgenda, false);
+    const restarted = await startCheckProcess(revisedAgenda);
     expect(await restarted.result).toMatchObject({ state: 'processed', agenda: { url: agendaUrl } });
     expect(await restarted.exited).toEqual([0, null]);
     await page.reload();

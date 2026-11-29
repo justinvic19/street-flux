@@ -3,9 +3,9 @@ import { mkdir, mkdtemp, readFile, rename, writeFile } from 'node:fs/promises';
 import { resolve } from 'node:path';
 import { z } from 'zod';
 import type { AgendaObservations } from '../../src/exploration/agenda-observations.ts';
-import { listedAgenda, parserVersion, readAgenda } from './reading-v2.ts';
+import { listedAgenda, meetingIdentity, parserVersion, readAgenda } from './reading-v2.ts';
 import { matchReferences } from './osm.ts';
-import { discoveryDirectory, readSavedRuns, selectedAgendaFile } from './runs.ts';
+import { agendaCaptures, compareCaptureTime, discoveryDirectory, readSavedRuns, sameAgendaVersion, selectedAgendaFile } from './runs.ts';
 import type { Attempt, DiscoveryRun } from './runs.ts';
 
 export const listingUrl = 'https://democracy.reading.gov.uk/ieListMeetings.aspx?CommitteeId=143';
@@ -94,7 +94,7 @@ export async function checkReadingAgenda({
       await writeFile(resolve(directory, file), html, { flag: 'wx' });
       snapshot = { file, sha256: hash, bytes: html.length, retrievedAt };
       // Reading's checked agenda and listing pages declare UTF-8. Keep the actual bytes separately.
-      return { html: html.toString('utf8'), retrievedAt, hash };
+      return { html: html.toString('utf8'), retrievedAt, requestedAt, hash };
     } catch (error) {
       failure = message(error);
       throw new Error(`${kind === 'listing' ? 'Committee listing' : 'Agenda'} unavailable: ${failure}`, { cause: error });
@@ -116,11 +116,12 @@ export async function checkReadingAgenda({
     } else {
       await writeFile(resolve(directory, selectedAgendaFile), JSON.stringify(agenda) + '\n', { flag: 'wx' });
       const snapshot = await acquire(agenda.url, 'agenda');
-      const meeting = agenda;
-      const previous = (await readSavedRuns(outputRoot)).completed.find(run =>
-        Boolean(run.fixture) === fixture && run.state === 'processed' && run.observations?.agendaUrl === meeting.url &&
-        run.observations?.meetingDate === meeting.meetingDate);
-      if (previous?.observations?.sourceHash === snapshot.hash) {
+      const meeting = meetingIdentity(agenda.url);
+      const evidence = { agendaUrl: agenda.url, meetingDate: agenda.meetingDate, sourceHash: snapshot.hash };
+      const previous = agendaCaptures((await readSavedRuns(outputRoot)).completed.filter(run => Boolean(run.fixture) === fixture))
+        .findLast(capture => meetingIdentity(capture.evidence.agendaUrl) === meeting &&
+          compareCaptureTime(capture, { ...snapshot, startedAt }) <= 0);
+      if (previous && sameAgendaVersion(previous.evidence, evidence)) {
         state = 'unchanged';
         reason = ['Agenda unchanged.', previous.reason].filter(Boolean).join(' ');
       } else {
@@ -143,7 +144,7 @@ export async function checkReadingAgenda({
             }
           }
         }
-        observations = { agendaUrl: agenda.url, meetingDate: agenda.meetingDate, retrievedAt: snapshot.retrievedAt, sourceHash: snapshot.hash,
+        observations = { ...evidence, retrievedAt: snapshot.retrievedAt,
           osm: { ...osmSource, sha256: osm.sha256, dataDate }, records, items };
         state = inconclusive ? 'failed' : 'processed';
         reason = notes.join(' ') || null;
