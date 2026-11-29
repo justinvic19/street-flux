@@ -82,7 +82,7 @@ type VersionEvidence = Pick<AgendaObservations, 'agendaUrl' | 'meetingDate' | 's
 
 export function agendaCaptures(runs: DiscoveryRun[]) {
   const timeline = runs.flatMap(run => meetingResults(run).flatMap(result => {
-    if (result.state === 'failed') return [];
+    if (result.state === 'failed' && !result.observations?.items.length) return [];
     const { url: agendaUrl, meetingDate } = result;
     const attempt = run.attempts.find(attempt => attempt.url === agendaUrl && attempt.snapshot);
     const retrievedAt = result.observations?.retrievedAt ?? attempt?.snapshot?.retrievedAt;
@@ -96,11 +96,13 @@ export function agendaCaptures(runs: DiscoveryRun[]) {
     a.evidence.sourceHash.localeCompare(b.evidence.sourceHash));
 
   // An unchanged check still observed bytes. A concurrently saved revision can make that capture a transition.
-  const parsed = new Map<string, { observations: AgendaObservations; reason: string | null }>();
+  const parsed = new Map<string, { observations: AgendaObservations; reason: string | null; unsupported: boolean }>();
   return timeline.flatMap(({ result, ...capture }) => {
     const { agendaUrl, meetingDate, sourceHash } = capture.evidence;
     const key = JSON.stringify([agendaUrl, meetingDate, sourceHash]);
-    if (result.observations) parsed.set(key, { observations: result.observations, reason: result.reason });
+    if (result.observations) parsed.set(key, {
+      observations: result.observations, reason: result.reason, unsupported: result.state === 'failed',
+    });
     const proof = parsed.get(key);
     return proof ? [{ ...capture, ...proof }] : [];
   });

@@ -121,7 +121,7 @@ export interface DiscoveryDisplay {
   lastSuccess: { finishedAt: string; scope: DiscoveryScope } | null;
   activity: { checking: boolean; schedule: { nextCheckAt?: string } | null };
   overdue: boolean;
-  agendas: AgendaObservations[];
+  agendas: (AgendaObservations & { unsupported: boolean })[];
   incompleteChecks: { startedAt: string; agenda: AgendaSourceIdentity | null }[];
   interruptedHistory: { startedAt: string; agenda: AgendaSourceIdentity | null; unprocessedHash: string | null }[];
   unreadableReports: number;

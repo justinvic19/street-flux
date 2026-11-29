@@ -657,3 +657,27 @@ test('recovery clears current interruption warnings while preserving unfinished 
   await expect(page.getByText('Check ended before the agenda selection was saved.', { exact: false })).toBeVisible();
   await expect(page.getByRole('link', { name: 'Unprocessed captured agenda for 4 November 2026' })).toHaveAttribute('href', agendaUrl);
 });
+
+test('a fully unsupported revision retains dated item accounting after recovery', async ({ page }) => {
+  const first = await checkFixture(supportedAgenda);
+  const unsupported = '<table class="mgAgendaItems"><tr><td class="mgItemNumberCell"><a name="AI31"></a>31.</td><td><p class="mgAiTitleTxt">Unfamiliar replacement heading</p></td></tr></table>';
+  const failed = await checkFixture(unsupported);
+  expect(failed).toMatchObject({ state: 'failed', results: [{ unsupportedItems: 1 }] });
+  expect((await checkFixture(unsupported)).state).toBe('failed');
+
+  await page.goto('/');
+  await expect(page.getByText('Last successful check', { exact: false }).locator('time')).toHaveAttribute('datetime', first.finishedAt);
+  await expect(page.getByText('3 application observations')).toBeVisible();
+
+  expect((await checkFixture(revisedAgenda)).state).toBe('processed');
+  await page.reload();
+  await expect(page.getByText('3 application observations')).toBeVisible();
+  await page.getByText('Earlier saved agenda accounting', { exact: true }).click();
+  const capture = page.locator('details').filter({ has: page.locator('summary').filter({ hasText: 'Unsupported capture · Meeting 4 November 2026' }) }).last();
+  const summary = capture.locator('summary');
+  await expect(summary.locator('time')).toHaveAttribute('datetime', failed.attempts[1].snapshot!.retrievedAt);
+  await summary.click();
+  await expect(capture.getByRole('link', { name: 'Agenda item 31.' })).toHaveAttribute('href', agendaUrl + '#AI31');
+  await expect(capture.getByText('Unsupported application heading; needs review', { exact: false })).toBeVisible();
+  await expect(page.getByText('Saved coverage may be stale or incomplete.')).toHaveCount(0);
+});

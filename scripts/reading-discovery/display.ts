@@ -42,16 +42,16 @@ async function readDisplay(directory: string, allowFixtures: boolean): Promise<D
     ...pending.filter(run => run.fixture === fixture).map(run => run.startedAt)]
     .reduce<string | null>((last, time) => time && (!last || time > last) ? time : last, null);
   const overdue = Boolean(lastSuccess && Date.now() - Date.parse(lastSuccess.finishedAt) > (schedule?.cadenceMs ?? defaultCadenceMs));
-  const agendas: AgendaObservations[] = [];
+  const agendas: DiscoveryDisplay['agendas'] = [];
   const previousByMeeting = new Map<string, AgendaObservations>();
   // Older reports stored unchanged captures as processed. Keep transitions, including returns to older content.
   const captures = agendaCaptures(checks);
-  for (const { observations, retrievedAt } of captures) {
+  for (const { observations, retrievedAt, unsupported } of captures) {
     const meeting = meetingIdentity(observations.agendaUrl);
     const previous = previousByMeeting.get(meeting);
     if (previous && sameAgendaVersion(previous, observations)) continue;
     previousByMeeting.set(meeting, observations);
-    agendas.push(displayCapture(observations, retrievedAt));
+    agendas.push({ ...displayCapture(observations, retrievedAt), unsupported });
   }
   const incompleteChecks: DiscoveryDisplay['incompleteChecks'] = [];
   const interruptedHistory: DiscoveryDisplay['interruptedHistory'] = [];

@@ -7,6 +7,7 @@ const retrieval = (value: string) => `${formatDate(value.slice(0, 10))}, ${value
 export function AgendaCheck({ discovery, observationCount, applicationCount }: { discovery: DiscoveryDisplay; observationCount: number; applicationCount: number }) {
   const { lastCheck, lastAttemptAt, lastSuccess, activity, overdue, agendas, incompleteChecks, interruptedHistory, unreadableReports, fixture } = discovery;
   const [latestAgenda, ...earlierAgendas] = agendas;
+  const latestProcessed = agendas.find(agenda => !agenda.unsupported);
   const stateLabel = { processed: 'Processed', unchanged: 'Unchanged', partial: 'Partial', failed: 'Failed', 'no-agenda': 'No advertised agenda' };
   const gaps = lastCheck?.state === 'failed' || lastCheck?.state === 'partial';
   return <section className="agenda-check" aria-labelledby="agenda-check-title">
@@ -21,7 +22,7 @@ export function AgendaCheck({ discovery, observationCount, applicationCount }: {
     {lastCheck ? <>
       <p>Last finished check <time dateTime={lastCheck.finishedAt}>{retrieval(lastCheck.finishedAt)}</time>.{' '}
         {lastCheck.state === 'failed' ? 'Check failed. ' : lastCheck.state === 'partial' ? 'Check partial. ' : ''}{lastCheck.reason}</p>
-      {(lastCheck.state === 'failed' || lastCheck.state === 'no-agenda') && latestAgenda && <p>Showing observations saved by an earlier check.</p>}
+      {(lastCheck.state === 'failed' || lastCheck.state === 'no-agenda') && observationCount > 0 && <p>Showing observations saved by an earlier check.</p>}
     </> : <p>No saved committee check yet.</p>}
     {lastAttemptAt && <p>Last attempt started <time dateTime={lastAttemptAt}>{retrieval(lastAttemptAt)}</time>.</p>}
     {lastSuccess ? <p>Last successful check <time dateTime={lastSuccess.finishedAt}>{retrieval(lastSuccess.finishedAt)}</time>.
@@ -65,14 +66,15 @@ export function AgendaCheck({ discovery, observationCount, applicationCount }: {
     </details>}
     {unreadableReports > 0 && <p>{unreadableReports} saved check {unreadableReports === 1 ? 'report' : 'reports'} could not be read. Saved history may be incomplete.</p>}
     {latestAgenda && <>
-      <p><strong>{observationCount} application {observationCount === 1 ? 'observation' : 'observations'}</strong> · {applicationCount} unique referenced {applicationCount === 1 ? 'application' : 'applications'} · Last processed meeting {formatDate(latestAgenda.meetingDate)} · <a href={latestAgenda.agendaUrl}>Council agenda</a></p>
-      <p>Frozen reference data date: {formatDate(latestAgenda.osm.dataDate?.slice(0, 10) ?? null)}. {latestAgenda.osm.attribution}. <a href={latestAgenda.osm.licence}>ODbL 1.0</a>.</p>
+      <p><strong>{observationCount} application {observationCount === 1 ? 'observation' : 'observations'}</strong> · {applicationCount} unique referenced {applicationCount === 1 ? 'application' : 'applications'} {latestProcessed && <>· Last processed meeting {formatDate(latestProcessed.meetingDate)} · <a href={latestProcessed.agendaUrl}>Council agenda</a></>}</p>
+      {latestProcessed && <p>Frozen reference data date: {formatDate(latestProcessed.osm.dataDate?.slice(0, 10) ?? null)}. {latestProcessed.osm.attribution}. <a href={latestProcessed.osm.licence}>ODbL 1.0</a>.</p>}
       <details><summary>Agenda item accounting</summary>
+        <p>{latestAgenda.unsupported && "Unsupported capture · "}Meeting {formatDate(latestAgenda.meetingDate)} · Retrieved <time dateTime={latestAgenda.retrievedAt}>{retrieval(latestAgenda.retrievedAt)}</time></p>
         <AgendaAccounting agenda={latestAgenda} />
       </details>
       {earlierAgendas.length > 0 && <details><summary>Earlier saved agenda accounting</summary>
         {earlierAgendas.map(agenda => <details key={`${agenda.agendaUrl}:${agenda.retrievedAt}`}>
-          <summary>Meeting {formatDate(agenda.meetingDate)} · Retrieved {retrieval(agenda.retrievedAt)}</summary>
+          <summary>{agenda.unsupported && "Unsupported capture · "}Meeting {formatDate(agenda.meetingDate)} · Retrieved <time dateTime={agenda.retrievedAt}>{retrieval(agenda.retrievedAt)}</time></summary>
           <p><a href={agenda.agendaUrl}>Council agenda for {formatDate(agenda.meetingDate)}</a></p>
           <AgendaAccounting agenda={agenda} />
         </details>)}
