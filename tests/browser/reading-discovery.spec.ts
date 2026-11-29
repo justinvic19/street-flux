@@ -224,7 +224,7 @@ test('changed agenda text keeps both dated source versions for the same meeting 
   await expect(earlier.getByText('Data date 14 November 2023.', { exact: false })).toBeVisible();
   await expect(earlier.getByRole('link', { name: 'ODbL 1.0' })).toBeVisible();
   await page.getByText('Earlier saved agenda accounting', { exact: true }).click();
-  await page.getByText('Meeting 4 November 2026 · Retrieved', { exact: false }).click();
+  await page.locator('summary').filter({ hasText: 'Meeting 4 November 2026 · Retrieved' }).click();
   await expect(page.getByText('Unsupported application heading; needs review')).toBeVisible();
   await detail.screenshot({ path: testInfo.outputPath('saved-source-versions.png') });
 });
@@ -776,4 +776,32 @@ test('the list, map and overlap controls distinguish repeated applications at di
   await choices.screenshot({ path: testInfo.outputPath('same-meeting-items.png') });
   await choices.getByRole('button', { name: /PL\/26\/0041.*Agenda item 17/ }).click();
   await expect(detail.getByRole('link', { name: 'Agenda item 17.' })).toHaveAttribute('href', agendaUrl + '#AI17');
+});
+
+test('an older check finishing late does not undo recovery of an interrupted selection', async ({ page }) => {
+  const opening = await startCheckProcess(supportedAgenda, 'listing');
+  try {
+    expect(await opening.result).toBe('listing retrieved');
+    const interrupted = await startCheckProcess(revisedAgenda, 'listing');
+    try {
+      expect(await interrupted.result).toBe('listing retrieved');
+    } finally {
+      interrupted.child.kill('SIGKILL');
+      await interrupted.exited;
+    }
+    expect((await checkFixture(revisedAgenda)).state).toBe('processed');
+    const closed = once(opening.child, 'message');
+    opening.child.send('continue');
+    const [lastFinished] = await closed;
+    expect(lastFinished.state).toBe('processed');
+    expect(await opening.exited).toEqual([0, null]);
+
+    await page.goto('/');
+    await expect(page.getByText('Last successful check', { exact: false }).locator('time')).toHaveAttribute('datetime', lastFinished.finishedAt);
+    await expect(page.getByText('Saved coverage may be stale or incomplete.')).toHaveCount(0);
+    await expect(page.getByText('Earlier interrupted checks', { exact: true })).toBeVisible();
+  } finally {
+    opening.child.kill('SIGKILL');
+    await opening.exited;
+  }
 });

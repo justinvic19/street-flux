@@ -39,8 +39,9 @@ async function readDisplay(directory: string, fixtureMode: boolean): Promise<Dis
     excludedMeetings: latest.excludedMeetings, skipped: latest.skipped ?? [],
     requests: latest.attempts.length, retries: latest.retries,
   } : null;
-  const success = checks.find(run => (run.state === 'processed' || run.state === 'unchanged' || run.state === 'no-agenda') &&
+  const successes = checks.filter(run => (run.state === 'processed' || run.state === 'unchanged' || run.state === 'no-agenda') &&
     meetingResults(run).every(result => result.unsupportedItems === 0));
+  const [success] = successes;
   const lastSuccess = success ? { finishedAt: success.finishedAt, scope: success.scope } : null;
   const lastAttemptAt = [checking?.startedAt, ...checks.map(run => run.startedAt),
     ...pending.filter(run => run.fixture === fixture).map(run => run.startedAt)]
@@ -64,7 +65,7 @@ async function readDisplay(directory: string, fixtureMode: boolean): Promise<Dis
     const recovered = agenda ? checks.some(check => check.startedAt > startedAt &&
       meetingResults(check).some(result => meetingIdentity(result.url) === meetingIdentity(agenda.url) &&
         (result.state === 'processed' || result.state === 'unchanged') && result.unsupportedItems === 0)) :
-      Boolean(success && success.startedAt > startedAt);
+      successes.some(check => check.startedAt > startedAt);
     if (!recovered) {
       incompleteChecks.push({ startedAt, agenda });
       continue;
