@@ -1,36 +1,29 @@
-﻿import { readdir, readFile } from 'node:fs/promises';
-import { resolve } from 'node:path';
 import type { Plugin } from 'vite';
-import type { DiscoveryDisplay } from '../../src/exploration/agenda-observations.ts';
-import type { DiscoveryRun } from './check.ts';
+import type { AgendaObservations, DiscoveryDisplay } from '../../src/exploration/agenda-observations.ts';
+import { readSavedRuns } from './runs.ts';
 
-export const discoveryDirectory = '.local/reading-discovery';
+export { discoveryDirectory } from './runs.ts';
 
-async function readDisplay(directory: string): Promise<DiscoveryDisplay> {
-  const display: DiscoveryDisplay = { lastCheck: null, observations: null };
-  const runs = await readdir(directory, { withFileTypes: true }).catch((error: NodeJS.ErrnoException) => {
-    if (error.code === 'ENOENT') return [];
-    throw error;
-  });
-  const names = runs.filter(entry => entry.isDirectory() && entry.name.startsWith('run-')).map(entry => entry.name).sort().reverse();
-  for (const name of names) {
-    const json = await readFile(resolve(directory, name, 'run.json'), 'utf8').catch((error: NodeJS.ErrnoException) => {
-      if (error.code === 'ENOENT') return null; // The check is still running or was interrupted.
-      throw error;
-    });
-    if (!json) continue;
-    const run = JSON.parse(json) as DiscoveryRun;
-    if (run.version !== 1) throw new Error('Unrecognised saved check version');
-    display.lastCheck ??= { finishedAt: run.finishedAt, state: run.state, reason: run.reason };
-    if (run.state === 'processed' && run.observations) {
-      display.observations = run.observations;
-      break;
-    }
+async function readDisplay(directory: string, allowFixtures: boolean): Promise<DiscoveryDisplay> {
+  const { completed, pending } = await readSavedRuns(directory);
+  const latest = completed.find(run => !run.fixture || allowFixtures);
+  const fixture = latest ? latest.fixture : pending.find(run => !run.fixture || allowFixtures)?.fixture;
+  const lastCheck = latest ? { finishedAt: latest.finishedAt, state: latest.state, reason: latest.reason } : null;
+  let lastStart = '';
+  const versions = new Map<string, AgendaObservations>();
+  for (const run of completed) {
+    if (run.fixture !== fixture) continue;
+    if (run.startedAt > lastStart) lastStart = run.startedAt;
+    if (run.state !== 'processed' || !run.observations) continue;
+    const { agendaUrl, meetingDate, sourceHash } = run.observations;
+    // Keep the latest occurrence's position and the first capture's evidence dates.
+    versions.set(JSON.stringify([agendaUrl, meetingDate, sourceHash]), run.observations);
   }
-  return display;
+  const incomplete = pending.find(run => run.fixture === fixture && run.startedAt > lastStart);
+  return { lastCheck, agendas: [...versions.values()], pendingSince: incomplete?.startedAt ?? null, fixture };
 }
 
-export function localDiscoveryDisplay(directory: string): Plugin {
+export function localDiscoveryDisplay(directory: string, allowFixtures: boolean): Plugin {
   const serve: NonNullable<Plugin['configureServer']> = server => {
     server.middlewares.use('/_streetflux/reading-discovery', (request, response) => {
       const loopback = ['127.0.0.1', '::1', '::ffff:127.0.0.1'].includes(request.socket.remoteAddress ?? '');
@@ -38,7 +31,7 @@ export function localDiscoveryDisplay(directory: string): Plugin {
         response.writeHead(404).end();
         return;
       }
-      void readDisplay(directory).then(display => {
+      void readDisplay(directory, allowFixtures).then(display => {
         response.writeHead(200, { 'content-type': 'application/json; charset=utf-8', 'cache-control': 'no-store' }).end(JSON.stringify(display));
       }).catch(() => {
         response.writeHead(500, { 'cache-control': 'no-store' }).end();

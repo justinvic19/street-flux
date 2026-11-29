@@ -3,6 +3,7 @@ import L from 'leaflet';
 import { booleanPointInPolygon } from '@turf/boolean-point-in-polygon';
 import 'leaflet/dist/leaflet.css';
 import type { FeatureCollection, LineString, Point, Polygon } from 'geojson';
+import { formatDate } from '../exploration';
 import type { Entry } from '../exploration';
 import { matchLabel, observationName } from '../exploration/agenda-observations';
 import type { AgendaObservation } from '../exploration/agenda-observations';
@@ -17,7 +18,7 @@ export type MapConfig = {
 };
 type Props = { entries: Entry[]; observations: AgendaObservation[]; selectedId: string | null; config: MapConfig; onSelect: (id: string) => void };
 type MapPart = { shape: Point | LineString | Polygon; showLabel: boolean };
-type MapEntry = { id: string; name: string; geometryLabel: string; deliveryEmphasis: boolean; reference: boolean; parts: MapPart[] };
+type MapEntry = { id: string; name: string; meetingDate?: string; geometryLabel: string; deliveryEmphasis: boolean; reference: boolean; parts: MapPart[] };
 type Path = { id: string; layer: L.GeoJSON; element: Element };
 
 export default function MapView({ entries, observations, selectedId, config, onSelect }: Props) {
@@ -33,7 +34,7 @@ export default function MapView({ entries, observations, selectedId, config, onS
     const mappedEntries: MapEntry[] = [
       ...entries.map(entry => ({ id: entry.id, name: entry.name, geometryLabel: entry.geometryLabel, deliveryEmphasis: entry.deliveryEmphasis,
         reference: false, parts: entry.record.geometry ? [{ shape: entry.record.geometry.shape, showLabel: true }] : [] })),
-      ...observations.map(record => ({ id: record.id, name: observationName(record), geometryLabel: matchLabel(record), deliveryEmphasis: false,
+      ...observations.map(record => ({ id: record.id, name: observationName(record), meetingDate: record.meetingDate, geometryLabel: matchLabel(record), deliveryEmphasis: false,
         reference: true, parts: record.match.features.map((feature, index) => ({ shape: feature.geometry,
           showLabel: record.match.state === 'possible' ? Boolean(feature.properties.candidateId) : index === 0 })) })),
     ];
@@ -96,7 +97,7 @@ export default function MapView({ entries, observations, selectedId, config, onS
         const element = part.getElement();
         if (!element) return;
         element.setAttribute('role', 'button'); element.setAttribute('tabindex', '0');
-        element.setAttribute('aria-label', `Select ${entry.name} on map`);
+        element.setAttribute('aria-label', `Select ${entry.name} on map${entry.meetingDate ? ` · ${formatDate(entry.meetingDate)}` : ''}`);
         element.addEventListener('keydown', event => {
           const key = (event as KeyboardEvent).key;
           if (key === 'Enter' || key === ' ') { event.preventDefault(); event.stopPropagation(); onSelect(entry.id); }
@@ -134,6 +135,6 @@ export default function MapView({ entries, observations, selectedId, config, onS
     }}>Zoom to selected location</button>
     {candidates.length > 0 && <div className="overlap-choices" role="region" aria-label="Overlapping locations" ref={candidatePanel}><p>Several approximate locations overlap here. Choose a change:</p>{candidates.map(entry => <button key={entry.id} onClick={() => {
       onSelect(entry.id); setCandidates([]); (paths.current.find(path => path.id === entry.id)?.element as SVGElement | undefined)?.focus();
-    }}>{entry.name}</button>)}</div>}
+    }}>{entry.name}{entry.meetingDate && ` · ${formatDate(entry.meetingDate)}`}</button>)}</div>}
   </>;
 }

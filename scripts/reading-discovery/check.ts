@@ -2,12 +2,15 @@
 import { mkdir, mkdtemp, readFile, rename, writeFile } from 'node:fs/promises';
 import { resolve } from 'node:path';
 import { z } from 'zod';
-import type { AgendaObservations, DiscoveryDisplay } from '../../src/exploration/agenda-observations.ts';
+import type { AgendaObservations } from '../../src/exploration/agenda-observations.ts';
 import { listedAgenda, parserVersion, readAgenda } from './reading-v2.ts';
 import { matchReferences } from './osm.ts';
+import { discoveryDirectory, readSavedRuns } from './runs.ts';
+import type { Attempt, DiscoveryRun } from './runs.ts';
 
 export const listingUrl = 'https://democracy.reading.gov.uk/ieListMeetings.aspx?CommitteeId=143';
-export const discoveryDirectory = '.local/reading-discovery';
+export { discoveryDirectory } from './runs.ts';
+export type { DiscoveryRun } from './runs.ts';
 export const frozenOsm = {
   path: '.local/agenda-osm-readiness/berkshire-261126.osm.pbf',
   sha256: '604db94ca3ccea9263c3206ec1126227be88c17abd881dd16f3b0b1875300eb8',
@@ -26,32 +29,6 @@ const reuseBasis = 'Private local working basis for council-authored agenda text
 
 const sha256 = (bytes: Uint8Array) => createHash('sha256').update(bytes).digest('hex');
 const message = (error: unknown) => error instanceof Error ? error.message : String(error);
-
-interface Attempt {
-  url: string;
-  requestedAt: string;
-  completedAt: string;
-  status: number | null;
-  contentType: string | null;
-  redirect: string | null;
-  failure: string | null;
-  snapshot: { file: string; sha256: string; bytes: number; retrievedAt: string } | null;
-}
-export interface DiscoveryRun {
-  version: 1;
-  parser: string;
-  startedAt: string;
-  finishedAt: string;
-  scope: { listingUrl: string; from: string; through: string; agendaLimit: number; retryLimit: number; timeoutMs: number; maxHtmlBytes: number };
-  attribution: string;
-  reuseBasis: string;
-  agenda: { url: string; meetingDate: string } | null;
-  state: NonNullable<DiscoveryDisplay['lastCheck']>['state'];
-  reason: string | null;
-  attempts: Attempt[];
-  retries: number;
-  observations: AgendaObservations | null;
-}
 
 async function readHtmlBody(response: Response) {
   if (!response.body) throw new Error('No HTML response body');
@@ -74,18 +51,23 @@ export async function checkReadingAgenda({
   outputRoot = discoveryDirectory,
   date = new Intl.DateTimeFormat('en-CA', { timeZone: 'Europe/London', year: 'numeric', month: '2-digit', day: '2-digit' }).format(new Date()),
   osm = frozenOsm,
-  fetch: request = globalThis.fetch,
+  fetch: fixtureRequest,
 }: {
   outputRoot?: string;
   date?: string;
   osm?: { path: string; sha256: string };
   fetch?: (url: string, init: RequestInit) => Promise<Response>;
 } = {}): Promise<DiscoveryRun & { directory: string }> {
+  if (fixtureRequest && resolve(outputRoot) === resolve(discoveryDirectory)) {
+    throw new Error('Synthetic discovery requires a separate output directory.');
+  }
+  const fixture = Boolean(fixtureRequest);
+  const request = fixtureRequest ?? globalThis.fetch;
   const through = z.iso.date().parse(date);
   const from = new Date(Date.parse(through) - (lookbackDays - 1) * 86400000).toISOString().slice(0, 10);
   const startedAt = new Date().toISOString();
   await mkdir(outputRoot, { recursive: true });
-  const directory = await mkdtemp(resolve(outputRoot, `run-${startedAt.replaceAll(':', '-')}-`));
+  const directory = await mkdtemp(resolve(outputRoot, `run-${startedAt.replaceAll(':', '-')}-${fixture ? 'fixture-' : ''}`));
   const attempts: Attempt[] = [];
   const scope = { listingUrl, from, through, agendaLimit: 1, retryLimit: 0, timeoutMs, maxHtmlBytes };
 
@@ -133,36 +115,45 @@ export async function checkReadingAgenda({
       reason = 'No agenda was advertised within the checked meeting dates.';
     } else {
       const snapshot = await acquire(agenda.url, 'agenda');
-      const { records, items } = readAgenda(snapshot.html, { ...agenda, retrievedAt: snapshot.retrievedAt, reuseBasis });
-      const unsupported = items.filter(item => item.disposition === 'unsupported').length;
-      const inconclusive = unsupported > 0 && records.length === 0;
-      const notes: string[] = [];
-      if (inconclusive) notes.push('No applications could be extracted.');
-      if (unsupported) notes.push(`${unsupported} agenda ${unsupported === 1 ? 'item requires' : 'items require'} review.`);
-      let dataDate: string | null = null;
-      if (records.length) {
-        try {
-          if (sha256(await readFile(osm.path)) !== osm.sha256) throw new Error('Frozen reference SHA-256 mismatch');
-          dataDate = await matchReferences(records, osm.path, pilotBounds);
-        } catch (error) {
-          notes.push(`Reference geography unavailable: ${message(error)}. Agenda observations are still available.`);
-          for (const record of records) {
-            record.match = { state: 'unmapped', role: 'no usable reference geography', names: [], rationale: 'Frozen reference geography was unavailable.',
-              limitations: 'Extent of proposed works is unknown.', features: [], rejected: [] };
+      const meeting = agenda;
+      const previous = (await readSavedRuns(outputRoot)).completed.find(run =>
+        Boolean(run.fixture) === fixture && run.state === 'processed' && run.observations?.agendaUrl === meeting.url &&
+        run.observations?.meetingDate === meeting.meetingDate);
+      if (previous?.observations?.sourceHash === snapshot.hash) {
+        state = 'unchanged';
+        reason = ['Agenda unchanged.', previous.reason].filter(Boolean).join(' ');
+      } else {
+        const { records, items } = readAgenda(snapshot.html, { ...agenda, retrievedAt: snapshot.retrievedAt, reuseBasis });
+        const unsupported = items.filter(item => item.disposition === 'unsupported').length;
+        const inconclusive = unsupported > 0 && records.length === 0;
+        const notes: string[] = [];
+        if (inconclusive) notes.push('No applications could be extracted.');
+        if (unsupported) notes.push(`${unsupported} agenda ${unsupported === 1 ? 'item requires' : 'items require'} review.`);
+        let dataDate: string | null = null;
+        if (records.length) {
+          try {
+            if (sha256(await readFile(osm.path)) !== osm.sha256) throw new Error('Frozen reference SHA-256 mismatch');
+            dataDate = await matchReferences(records, osm.path, pilotBounds);
+          } catch (error) {
+            notes.push(`Reference geography unavailable: ${message(error)}. Agenda observations are still available.`);
+            for (const record of records) {
+              record.match = { state: 'unmapped', role: 'no usable reference geography', names: [], rationale: 'Frozen reference geography was unavailable.',
+                limitations: 'Extent of proposed works is unknown.', features: [], rejected: [] };
+            }
           }
         }
+        observations = { agendaUrl: agenda.url, meetingDate: agenda.meetingDate, retrievedAt: snapshot.retrievedAt, sourceHash: snapshot.hash,
+          osm: { ...osmSource, sha256: osm.sha256, dataDate }, records, items };
+        state = inconclusive ? 'failed' : 'processed';
+        reason = notes.join(' ') || null;
       }
-      observations = { agendaUrl: agenda.url, meetingDate: agenda.meetingDate, retrievedAt: snapshot.retrievedAt, sourceHash: snapshot.hash,
-        osm: { ...osmSource, sha256: osm.sha256, dataDate }, records, items };
-      state = inconclusive ? 'failed' : 'processed';
-      reason = notes.join(' ') || null;
     }
   } catch (error) {
     reason = message(error);
   }
   const run: DiscoveryRun = {
     version: 1, parser: parserVersion, startedAt, finishedAt: new Date().toISOString(), scope, attribution, reuseBasis,
-    agenda, state, reason, attempts, retries: 0, observations,
+    agenda, state, reason, attempts, retries: 0, observations, ...(fixture && { fixture: true }),
   };
   const temporary = resolve(directory, 'run.pending');
   await writeFile(temporary, JSON.stringify(run, null, 2) + '\n', { flag: 'wx' });

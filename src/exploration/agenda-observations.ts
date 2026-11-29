@@ -80,8 +80,10 @@ export interface AgendaObservations {
 }
 
 export interface DiscoveryDisplay {
-  lastCheck: { finishedAt: string; state: 'processed' | 'failed' | 'no-agenda'; reason: string | null } | null;
-  observations: AgendaObservations | null;
+  lastCheck: { finishedAt: string; state: 'processed' | 'unchanged' | 'failed' | 'no-agenda'; reason: string | null } | null;
+  agendas: AgendaObservations[];
+  pendingSince: string | null;
+  fixture?: true;
 }
 
 export const observationName = (record: AgendaObservation) => `${record.reference} · ${record.site}`;

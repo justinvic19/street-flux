@@ -113,6 +113,9 @@ footer p { max-width: 850px; }
 .agenda-check details, .agenda-dates { margin-block: .75rem; }
 .agenda-dates dt { font-weight: 650; }
 .agenda-dates dd { margin: 0 0 .65rem; }
+.committee-history button { background: #fff; color: inherit; border: 1px solid #7d9398; padding: .5rem .75rem; text-align: left; }
+.committee-history button[aria-pressed="true"] { background: #e4edef; border-color: #24363d; font-weight: 600; }
+.agenda-versions summary { cursor: pointer; padding-block: .4rem; }
 .reference-swatch { border: 2px dotted #745327; background: #e6d2a5; }
 .observation-reference { cursor: pointer; }
 .observation-reference:focus, .observation-reference.selected-shape { stroke: #321f08; stroke-width: 5px; }
