@@ -3,6 +3,14 @@ import type { AgendaItemResult, AgendaObservation } from '../../src/exploration/
 
 export const parserVersion = 'reading-modern-gov-v2';
 
+export function meetingReference(agendaUrl: string) {
+  return new URL(agendaUrl).searchParams.get('MId') ?? undefined;
+}
+
+export function readingObservationId(applicationKey: string, agendaUrl: string, itemId: string) {
+  return `${applicationKey}:${meetingReference(agendaUrl) ?? agendaUrl}:${itemId}`;
+}
+
 const entities: Record<string, string> = {
   amp: '&', lt: '<', gt: '>', quot: '"', apos: "'", nbsp: ' ', ndash: '–', mdash: '—',
   rsquo: '’', lsquo: '‘', ldquo: '“', rdquo: '”', pound: '£',
@@ -131,11 +139,12 @@ export function readAgenda(html: string, input: { url: string; meetingDate: stri
       const pairedRecommendation = proposalBlock >= 0 && blocks[proposalBlock + 1]?.label.startsWith('Recommendation') ? blocks[proposalBlock + 1].sourceWording : null;
       const applicationKey = `reading.gov.uk:${reference}`;
       const record: AgendaObservation = {
-        id: `${applicationKey}:${input.meetingDate}:${itemId}`, applicationKey, authority: 'Reading Borough Council',
+        id: readingObservationId(applicationKey, input.url, itemId), applicationKey, authority: 'Reading Borough Council',
         originalHeading: heading, reference, applicationType: type, site,
         proposal: (proposal.find(value => value.startsWith(reference)) ?? proposal.join('\n\n')) || null,
         recommendation: (pairedRecommendation ?? recommendation.find(value => value.startsWith(reference)) ?? recommendation.join('\n\n')) || null,
-        sourceBlocks: blocks, sourceAssertions, sourceLinks, conflicts, meetingDate: input.meetingDate, publicationDate, sourceDates,
+        sourceBlocks: blocks, sourceAssertions, sourceLinks, conflicts, meetingDate: input.meetingDate,
+        meetingReference: meetingReference(input.url), publicationDate, sourceDates,
         retrievedAt: input.retrievedAt, itemId, itemNumber, agendaUrl: input.url, itemUrl, reuseBasis: input.reuseBasis,
         match: { state: 'unmapped', role: 'no usable reference geography', names: [], rationale: 'Location matching did not complete.',
           limitations: 'Extent of proposed works is unknown.', features: [], rejected: [] },

@@ -1,13 +1,12 @@
 ﻿import { formatDate } from '../exploration';
 import { matchLabel, observationName } from '../exploration/agenda-observations';
-import type { AgendaObservation, AgendaObservations, DiscoveryDisplay } from '../exploration/agenda-observations';
+import type { AgendaObservation, AgendaObservations, AgendaObservationVersion, DiscoveryDisplay } from '../exploration/agenda-observations';
 
 const retrieval = (value: string) => `${formatDate(value.slice(0, 10))}, ${value.slice(11, 19)} UTC`;
 
-export function AgendaCheck({ discovery, observations }: { discovery: DiscoveryDisplay; observations: AgendaObservation[] }) {
-  const { lastCheck, agendas, pendingSince, fixture } = discovery;
-  const latestAgenda = agendas[0];
-  const unique = new Set(observations.map(record => record.applicationKey)).size;
+export function AgendaCheck({ discovery, observationCount, applicationCount }: { discovery: DiscoveryDisplay; observationCount: number; applicationCount: number }) {
+  const { lastCheck, agendas, incompleteChecks, unreadableReports, fixture } = discovery;
+  const [latestAgenda, ...earlierAgendas] = agendas;
   return <section className="agenda-check" aria-labelledby="agenda-check-title">
     <h2 id="agenda-check-title">Reading committee agenda discovery</h2>
     <p>One advertised Planning Applications Committee agenda per check, from meeting dates in the preceding 90 days including the check date. Coverage is limited to saved checks. An unmarked place may still have a proposal.</p>
@@ -16,26 +15,46 @@ export function AgendaCheck({ discovery, observations }: { discovery: DiscoveryD
       <p>Last checked <time dateTime={lastCheck.finishedAt}>{retrieval(lastCheck.finishedAt)}</time>. {lastCheck.state === 'failed' ? 'Check failed. ' : ''}{lastCheck.reason}</p>
       {(lastCheck.state === 'failed' || lastCheck.state === 'no-agenda') && latestAgenda && <p>Showing observations from an earlier successful check.</p>}
     </> : <p>No saved committee check yet.</p>}
-    {pendingSince && <p>{lastCheck ? 'A newer check' : 'A check'} has no saved result yet. Started <time dateTime={pendingSince}>{retrieval(pendingSince)}</time>.</p>}
+    {incompleteChecks.length > 0 && <>
+      <p>{lastCheck && incompleteChecks[0].startedAt > lastCheck.finishedAt ? 'A newer check' : 'An incomplete check'} has no saved result yet.</p>
+      <ul>{incompleteChecks.map(({ startedAt, agenda }) => <li key={`${startedAt}:${agenda?.url}`}>
+        {agenda ? <a href={agenda.url}>Incomplete agenda check for {formatDate(agenda.meetingDate)}</a> : 'Incomplete check with no saved agenda'}
+        {' · Started '}<time dateTime={startedAt}>{retrieval(startedAt)}</time>
+      </li>)}</ul>
+    </>}
+    {unreadableReports > 0 && <p>{unreadableReports} saved check {unreadableReports === 1 ? 'report' : 'reports'} could not be read. Saved history may be incomplete.</p>}
     {latestAgenda && <>
-      <p><strong>{observations.length} application {observations.length === 1 ? 'observation' : 'observations'}</strong> · {unique} unique referenced {unique === 1 ? 'application' : 'applications'} · Last processed meeting {formatDate(latestAgenda.meetingDate)} · <a href={latestAgenda.agendaUrl}>Council agenda</a></p>
+      <p><strong>{observationCount} application {observationCount === 1 ? 'observation' : 'observations'}</strong> · {applicationCount} unique referenced {applicationCount === 1 ? 'application' : 'applications'} · Last processed meeting {formatDate(latestAgenda.meetingDate)} · <a href={latestAgenda.agendaUrl}>Council agenda</a></p>
       <p>Frozen reference data date: {formatDate(latestAgenda.osm.dataDate?.slice(0, 10) ?? null)}. {latestAgenda.osm.attribution}. <a href={latestAgenda.osm.licence}>ODbL 1.0</a>.</p>
       <details><summary>Agenda item accounting</summary>
-        <ul>{latestAgenda.items.map(item => <li key={item.itemId}><a href={item.itemUrl}>Agenda item {item.itemNumber || item.itemId}</a> · {item.heading ?? 'Unknown heading'}<p><strong>{item.disposition}</strong> · {item.reason}</p></li>)}</ul>
+        <AgendaAccounting agenda={latestAgenda} />
       </details>
+      {earlierAgendas.length > 0 && <details><summary>Earlier saved agenda accounting</summary>
+        {earlierAgendas.map(agenda => <details key={`${agenda.agendaUrl}:${agenda.retrievedAt}`}>
+          <summary>Meeting {formatDate(agenda.meetingDate)} · Retrieved {retrieval(agenda.retrievedAt)}</summary>
+          <p><a href={agenda.agendaUrl}>Council agenda for {formatDate(agenda.meetingDate)}</a></p>
+          <AgendaAccounting agenda={agenda} />
+        </details>)}
+      </details>}
     </>}
   </section>;
 }
 
-export function ObservationDetail({ versions, related, onSelect, fixture }: {
-  versions: { record: AgendaObservation; agenda: AgendaObservations }[];
+function AgendaAccounting({ agenda }: { agenda: AgendaObservations }) {
+  return <ul>{agenda.items.map(item => <li key={item.itemId}>
+    <a href={item.itemUrl}>Agenda item {item.itemNumber || item.itemId}</a> · {item.heading ?? 'Unknown heading'}
+    <p><strong>{item.disposition}</strong> · {item.reason}</p>
+  </li>)}</ul>;
+}
+
+export function ObservationDetail({ versions, related, meetingLabels, onSelect, fixture }: {
+  versions: AgendaObservationVersion[];
   related: AgendaObservation[];
+  meetingLabels: ReadonlyMap<string, string>;
   onSelect: (id: string) => void;
   fixture?: true;
 }) {
   const [{ record, agenda }, ...earlier] = versions;
-  const { osm } = agenda;
-  const { match } = record;
   return <>
     <div className="detail-heading">
       <p className="eyebrow">{fixture ? 'Synthetic fixture observation' : 'Automatically discovered application observation'}</p>
@@ -46,18 +65,7 @@ export function ObservationDetail({ versions, related, onSelect, fixture }: {
       <div>
         <h3>Council wording</h3>
         <CouncilWording record={record} />
-        <h3>Location match</h3>
-        <h4>{matchLabel(record)}</h4>
-        <p>{match.rationale}</p>
-        <p>{match.limitations}</p>
-        {match.features.length > 0 && <>
-          <p>Reference names: {match.names.join(', ')}. Data date {formatDate(osm.dataDate?.slice(0, 10) ?? null)}.</p>
-          {match.candidates && match.candidates.length > 1 && <ul>
-            {match.candidates.map(candidate => <li key={candidate.id}>{candidate.name} · {candidate.role} · OSM {candidate.id}. {candidate.rationale}</li>)}
-          </ul>}
-          <p>{osm.attribution}. <a href={osm.url}>Berkshire reference extract</a> · <a href={osm.licence}>ODbL 1.0</a>.</p>
-        </>}
-        {match.rejected.length > 0 && <details><summary>Reference matches excluded</summary><ul>{match.rejected.map((entry, i) => <li key={i}>OSM {entry.objectType} {entry.osmId}. {entry.reason}</li>)}</ul></details>}
+        <LocationMatch record={record} osm={agenda.osm} />
       </div>
       <aside className="participation" aria-labelledby="observation-source">
         <h3 id="observation-source">Agenda evidence</h3>
@@ -69,16 +77,18 @@ export function ObservationDetail({ versions, related, onSelect, fixture }: {
       <ul>{related.map(observation => <li key={observation.id}>
         <button aria-pressed={observation.id === record.id} onClick={() => onSelect(observation.id)}>
           {formatDate(observation.meetingDate)} · Agenda item {observation.itemNumber || observation.itemId}
+          {meetingLabels.has(observation.id) && ` · ${meetingLabels.get(observation.id)}`}
         </button>
       </li>)}</ul>
     </section>}
     {earlier.length > 0 && <section aria-label="Earlier agenda versions" className="evidence agenda-versions">
       <h3>Source version history</h3>
-      {earlier.map(({ record: previous, agenda: version }) => <details key={version.sourceHash + version.agendaUrl}>
+      {earlier.map(({ record: previous, agenda: version }) => <details key={`${version.agendaUrl}:${version.retrievedAt}`}>
         <summary>Earlier agenda version · {retrieval(previous.retrievedAt)}</summary>
         <section aria-label="Earlier agenda version" className="detail-columns">
           <div>
             <CouncilWording record={previous} />
+            <LocationMatch record={previous} osm={version.osm} />
           </div>
           <div className="participation">
             <AgendaSource record={previous} />
@@ -87,6 +97,24 @@ export function ObservationDetail({ versions, related, onSelect, fixture }: {
       </details>)}
     </section>}
     <a href="#changes" className="back-link">Back to all changes ↑</a>
+  </>;
+}
+
+function LocationMatch({ record, osm }: { record: AgendaObservation; osm: AgendaObservations['osm'] }) {
+  const { match } = record;
+  return <>
+    <h3>Location match</h3>
+    <h4>{matchLabel(record)}</h4>
+    <p>{match.rationale}</p>
+    <p>{match.limitations}</p>
+    {match.features.length > 0 && <>
+      <p>Reference names: {match.names.join(', ')}. Data date {formatDate(osm.dataDate?.slice(0, 10) ?? null)}.</p>
+      {match.candidates && match.candidates.length > 1 && <ul>
+        {match.candidates.map(candidate => <li key={candidate.id}>{candidate.name} · {candidate.role} · OSM {candidate.id}. {candidate.rationale}</li>)}
+      </ul>}
+      <p>{osm.attribution}. <a href={osm.url}>Berkshire reference extract</a> · <a href={osm.licence}>ODbL 1.0</a>.</p>
+    </>}
+    {match.rejected.length > 0 && <details><summary>Reference matches excluded</summary><ul>{match.rejected.map((entry, i) => <li key={i}>OSM {entry.objectType} {entry.osmId}. {entry.reason}</li>)}</ul></details>}
   </>;
 }
 

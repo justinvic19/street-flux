@@ -3,25 +3,14 @@ import type { ReactNode } from 'react';
 import { explore, formatDate } from '../exploration';
 import type { Catalogue } from '../catalogue';
 import type { Entry } from '../exploration';
-import { matchLabel, observationName } from '../exploration/agenda-observations';
-import type { AgendaObservation, AgendaObservations, DiscoveryDisplay } from '../exploration/agenda-observations';
+import { exploreAgendaHistory, matchLabel, observationName } from '../exploration/agenda-observations';
+import type { AgendaObservations, DiscoveryDisplay } from '../exploration/agenda-observations';
 import { AgendaCheck, ObservationDetail } from './AgendaEvidence';
 import type { MapConfig } from './MapView';
 
 const MapView = lazy(() => import('./MapView'));
 const noAgendas: AgendaObservations[] = [];
 
-function observationsByItem(agendas: AgendaObservations[]) {
-  const byItem = new Map<string, { record: AgendaObservation; agenda: AgendaObservations }[]>();
-  for (const agenda of agendas) {
-    for (const record of agenda.records) {
-      const versions = byItem.get(record.id) ?? [];
-      versions.push({ record, agenda });
-      byItem.set(record.id, versions);
-    }
-  }
-  return byItem;
-}
 class MapFailure extends Component<{ children: ReactNode }, { failed: boolean }> {
   state = { failed: false };
   static getDerivedStateFromError() { return { failed: true }; }
@@ -34,11 +23,11 @@ export function Explorer({ catalogue, locationId, asOfDate, mapConfig, discovery
   const select = useCallback((id: string) => setSelectedId(id), []);
   const selected = model.entries.find(e => e.id === selectedId);
   const agendas = discovery?.agendas ?? noAgendas;
-  const byItem = useMemo(() => observationsByItem(agendas), [agendas]);
-  const observations = useMemo(() => [...byItem.values()].map(([latest]) => latest.record), [byItem]);
-  const selectedVersions = selectedId ? byItem.get(selectedId) : undefined;
+  const history = useMemo(() => exploreAgendaHistory(agendas), [agendas]);
+  const { observations, meetingLabels } = history;
+  const selectedVersions = selectedId ? history.versions.get(selectedId) : undefined;
   const selectedObservation = selectedVersions?.[0].record;
-  const relatedObservations = selectedObservation ? observations.filter(record => record.applicationKey === selectedObservation.applicationKey) : [];
+  const relatedObservations = selectedObservation ? history.applications.get(selectedObservation.applicationKey) ?? [] : [];
   const selectedName = selected?.name ?? (selectedObservation && observationName(selectedObservation));
   if (!model.location) return <main><h1>Location unavailable</h1><p>No catalogue is available for this location.</p></main>;
   return <>
@@ -50,7 +39,7 @@ export function Explorer({ catalogue, locationId, asOfDate, mapConfig, discovery
         <h1 id="page-title">See what could change.</h1>
         <p className="lede">Explore proposals and early ideas for {model.location.name} town centre. Find what is known, what is uncertain, and where your voice can help.</p>
         <p className="coverage">{model.location.coverage}</p>
-        {discovery && <AgendaCheck discovery={discovery} observations={observations} />}
+        {discovery && <AgendaCheck discovery={discovery} observationCount={observations.length} applicationCount={history.applications.size} />}
         {discoveryUnavailable && <p role="status">Saved committee observations are unavailable. Curated places are available below.</p>}
       </section>
       <div className="exploration-grid">
@@ -65,10 +54,10 @@ export function Explorer({ catalogue, locationId, asOfDate, mapConfig, discovery
               <span className="geometry-label">{entry.geometryLabel}{selectedId === entry.id ? ' · Selected' : ''}</span>
             </button>
           </li>)}{observations.map((record, i) => <li key={record.id}>
-            <button className={`change-card ${selectedId === record.id ? 'is-selected' : ''}`} aria-label={`${observationName(record)} · ${formatDate(record.meetingDate)} · Agenda item ${record.itemNumber || record.itemId}`} aria-pressed={selectedId === record.id} aria-controls="selected-change" onClick={() => select(record.id)}>
+            <button className={`change-card ${selectedId === record.id ? 'is-selected' : ''}`} aria-label={[observationName(record), formatDate(record.meetingDate), `Agenda item ${record.itemNumber || record.itemId}`, meetingLabels.get(record.id)].filter(Boolean).join(' · ')} aria-pressed={selectedId === record.id} aria-controls="selected-change" onClick={() => select(record.id)}>
               <span className="card-heading"><span className="place-number">{model.entries.length + i + 1}</span><strong>{observationName(record)}</strong></span>
               <span className="kind">Automatically discovered application observation</span>
-              <span>Committee meeting {formatDate(record.meetingDate)}</span>
+              <span>Committee meeting {formatDate(record.meetingDate)}{meetingLabels.has(record.id) && ` · ${meetingLabels.get(record.id)}`}</span>
               <span className="geometry-label">{matchLabel(record)}{selectedId === record.id ? ' · Selected' : ''}</span>
             </button>
           </li>)}</ul>
@@ -76,7 +65,7 @@ export function Explorer({ catalogue, locationId, asOfDate, mapConfig, discovery
         </section>
         <section aria-labelledby="map-title" className="map-section">
           <div className="section-heading"><h2 id="map-title">Where change is being considered</h2><span aria-label="North is up">N ↑</span></div>
-          <div className="map-frame"><MapFailure><Suspense fallback={<p>Loading map… The list is ready to use.</p>}><MapView entries={model.entries} observations={observations} selectedId={selectedId} config={mapConfig} onSelect={select} /></Suspense></MapFailure></div>
+          <div className="map-frame"><MapFailure><Suspense fallback={<p>Loading map… The list is ready to use.</p>}><MapView entries={model.entries} observations={observations} meetingLabels={meetingLabels} selectedId={selectedId} config={mapConfig} onSelect={select} /></Suspense></MapFailure></div>
           <div className="legend"><span><i className="swatch" />Delivery unverified</span><span><i className="swatch strong" />Work reported (dated)</span>{observations.length > 0 && <span><i className="swatch reference-swatch" />Existing reference from an agenda match</span>}</div>
           <p className="map-note">Dashed shapes are approximate locations, not site, demolition or impact boundaries. Numbers match the list. Dark outline = selected. Corridor width is a screen symbol, not an affected area.</p>
           <p className="map-note">Sparse existing-place reference, checked {formatDate(mapConfig.checked)}. No live basemap. <a href={mapConfig.referenceDownload} download="reading-reference.geojson">Reference GeoJSON</a> · <a href={mapConfig.indicativeDownload} download="reading-indicative-geometry.geojson">Indicative GeoJSON</a> · <a href="https://opendatacommons.org/licenses/odbl/1-0/">ODbL 1.0</a></p>
@@ -85,7 +74,7 @@ export function Explorer({ catalogue, locationId, asOfDate, mapConfig, discovery
       <p className="selection-announcement" role="status" aria-live="polite">{model.entries.length + observations.length} changes. {selectedName ? `Selected: ${selectedName}. Evidence below.` : 'Select a place to explore its evidence.'}</p>
       <section id="selected-change" aria-label="Selected change" className="selected-detail">
         {selected ? <Detail entry={selected} sources={model.sources} /> : selectedVersions
-          ? <ObservationDetail versions={selectedVersions} related={relatedObservations} onSelect={select} fixture={discovery?.fixture} />
+          ? <ObservationDetail versions={selectedVersions} related={relatedObservations} meetingLabels={meetingLabels} onSelect={select} fixture={discovery?.fixture} />
           : <div className="empty-detail"><p className="eyebrow">Start with somewhere you know</p><h2>Every possible change has a story.</h2><p>Choose a place from the list or map to explore its evidence, history and official participation routes.</p></div>}
       </section>
     </main>

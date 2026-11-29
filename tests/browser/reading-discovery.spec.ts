@@ -4,7 +4,7 @@ import { spawn } from 'node:child_process';
 import { once } from 'node:events';
 import { createServer } from 'vite';
 import { createHash } from 'node:crypto';
-import { readFile, rm } from 'node:fs/promises';
+import { readFile, rm, writeFile } from 'node:fs/promises';
 import { resolve } from 'node:path';
 import { checkReadingAgenda } from '../../scripts/reading-discovery/check.ts';
 
@@ -140,7 +140,29 @@ test('an unchanged agenda has a successful check with its own timing and retains
     .toHaveAttribute('datetime', first.attempts[1].snapshot!.retrievedAt);
 });
 
-async function checkFixture(html: string, { date = '2026-11-28', url = agendaUrl } = {}) {
+test('unreadable saved reports leave usable evidence visible and future checks can succeed', async ({ page }) => {
+  await checkFixture(agenda);
+  const corrupt = await checkFixture(agenda);
+  const unknown = await checkFixture(agenda);
+  const incomplete = await checkFixture(revisedAgenda);
+  await writeFile(resolve(corrupt.directory, 'run.json'), '{"version":');
+  await writeFile(resolve(unknown.directory, 'run.json'), JSON.stringify({ ...unknown, version: 2 }));
+  await writeFile(resolve(incomplete.directory, 'run.json'), JSON.stringify(incomplete, (key, value) => key === 'conflicts' ? undefined : value));
+
+  await page.goto('/');
+  await expect(page.getByText('3 application observations')).toBeVisible({ timeout: 2000 });
+  await expect(page.getByText('3 saved check reports could not be read.', { exact: false })).toBeVisible({ timeout: 2000 });
+  expect((await checkFixture(revisedAgenda)).state).toBe('processed');
+
+  await page.reload();
+  await page.getByRole('region', { name: 'Choose a change' }).getByRole('button', { name: 'PL/26/0041 · Twin Hall' }).click();
+  const detail = page.getByRole('region', { name: 'Selected change' });
+  await expect(detail.getByText('REFUSE due to loss of original fabric.')).toBeVisible();
+  await detail.getByText('Earlier agenda version', { exact: false }).click();
+  await expect(detail.getByText('GRANT subject to conditions.')).toBeVisible();
+});
+
+async function checkFixture(html: string, { date = '2026-11-28', url = agendaUrl, meetings = listing } = {}) {
   const path = resolve('tests/fixtures/reading-discovery/references.osm.pbf');
   return checkReadingAgenda({
     outputRoot: process.env.STREETFLUX_DISCOVERY_DIR!,
@@ -148,7 +170,7 @@ async function checkFixture(html: string, { date = '2026-11-28', url = agendaUrl
     osm: { path, sha256: createHash('sha256').update(await readFile(path)).digest('hex') },
     fetch: async requested => {
       if (requested !== listingUrl && requested !== url) throw new Error(`Unexpected source request ${requested}`);
-      return new Response(requested === listingUrl ? listing : html, { headers: { 'content-type': 'text/html' } });
+      return new Response(requested === listingUrl ? meetings : html, { headers: { 'content-type': 'text/html' } });
     },
   });
 }
@@ -188,11 +210,39 @@ test('changed agenda text keeps both dated source versions for the same meeting 
   await expect(detail.getByText('10 November 2026', { exact: true })).toBeVisible();
   await expect(detail.getByRole('complementary', { name: 'Agenda evidence' }).locator('time').last()).toHaveAttribute('datetime', revisedSnapshot.retrievedAt);
   await detail.getByText('Earlier agenda version', { exact: false }).click();
-  const earlier = detail.getByRole('region', { name: 'Earlier agenda version' });
+  const earlier = detail.getByRole('region', { name: 'Earlier agenda version', exact: true });
   await expect(earlier.getByText('Repair part of the roof.', { exact: true })).toBeVisible();
   await expect(earlier.getByText('GRANT subject to conditions.', { exact: true })).toBeVisible();
   await expect(earlier.locator('time').last()).toHaveAttribute('datetime', originalSnapshot.retrievedAt);
+  await expect(earlier.getByText('Possible reference matches')).toBeVisible({ timeout: 2000 });
+  await expect(earlier.getByText('Data date 14 November 2023.', { exact: false })).toBeVisible();
+  await expect(earlier.getByRole('link', { name: 'ODbL 1.0' })).toBeVisible();
+  await page.getByText('Earlier saved agenda accounting', { exact: true }).click();
+  await page.getByText('Meeting 4 November 2026 · Retrieved', { exact: false }).click();
+  await expect(page.getByText('Unsupported application heading; needs review')).toBeVisible();
   await detail.screenshot({ path: testInfo.outputPath('saved-source-versions.png') });
+});
+
+test('a return to earlier agenda wording retains the new retrieval and both earlier captures', async ({ page }) => {
+  const original = await checkFixture(agenda);
+  const revision = await checkFixture(revisedAgenda);
+  const reverted = await checkFixture(agenda);
+  expect(reverted.state).toBe('processed');
+
+  await page.goto('/');
+  await page.getByRole('region', { name: 'Choose a change' }).getByRole('button', { name: 'PL/26/0041 · Twin Hall' }).click();
+  const detail = page.getByRole('region', { name: 'Selected change' });
+  const current = detail.getByRole('complementary', { name: 'Agenda evidence' });
+  await expect(current.locator('time').last()).toHaveAttribute('datetime', reverted.attempts[1].snapshot!.retrievedAt, { timeout: 2000 });
+  const versions = detail.getByText('Earlier agenda version', { exact: false });
+  await expect(versions).toHaveCount(2);
+  await versions.first().click();
+  await versions.last().click();
+  const earlier = detail.getByRole('region', { name: 'Earlier agenda version', exact: true });
+  await expect(earlier.first().getByText('REFUSE due to loss of original fabric.')).toBeVisible();
+  await expect(earlier.first().locator('time').last()).toHaveAttribute('datetime', revision.attempts[1].snapshot!.retrievedAt);
+  await expect(earlier.last().getByText('GRANT subject to conditions.')).toBeVisible();
+  await expect(earlier.last().locator('time').last()).toHaveAttribute('datetime', original.attempts[1].snapshot!.retrievedAt);
 });
 
 const laterAgendaUrl = 'https://democracy.reading.gov.uk/ieListDocuments.aspx?CId=143&MId=7502&Ver=4';
@@ -229,6 +279,34 @@ test('a later meeting has a separate observation and the full reference year sep
   await expect(detail.getByText('DEFER for inspection.')).toBeVisible();
   await list.getByRole('button', { name: 'PL/25/0041 · Twin Hall · 2 December 2026' }).click();
   await expect(detail.getByRole('heading', { name: 'Committee observation history' })).toHaveCount(0);
+});
+
+test('the council meeting identity separates same-day observations and survives a source link version change', async ({ page }) => {
+  const first = await checkFixture(agenda);
+  const legacy = JSON.stringify(first).replaceAll(/reading\.gov\.uk:(PL\/\d{2}\/\d{4}):[^":]+:(AI\d+)/g, 'reading.gov.uk:$1:2026-11-04:$2');
+  await writeFile(resolve(first.directory, 'run.json'), legacy);
+
+  const otherUrl = 'https://democracy.reading.gov.uk/ieListDocuments.aspx?CId=143&MId=7601&Ver=4';
+  const otherListing = '<li><a class="mgMeetingTableLnk" href="ieListDocuments.aspx?CId=143&amp;MId=7601&amp;Ver=4">4 Nov 2026 6.30 pm</a> - Agenda</li>';
+  expect((await checkFixture(agenda, { url: otherUrl, meetings: otherListing })).state).toBe('processed');
+
+  await page.goto('/');
+  await expect(page.getByText('6 application observations')).toBeVisible({ timeout: 2000 });
+  const list = page.getByRole('region', { name: 'Choose a change' });
+  const detail = page.getByRole('region', { name: 'Selected change' });
+  await list.getByRole('button', { name: /PL\/26\/0041.*Council meeting 7601/ }).click();
+  await expect(detail.getByRole('link', { name: 'Agenda item 17.' })).toHaveAttribute('href', `${otherUrl}#AI17`);
+  await expect(detail.getByText('Earlier agenda version', { exact: false })).toHaveCount(0);
+
+  const updatedUrl = 'https://democracy.reading.gov.uk/ieListDocuments.aspx?CId=143&MId=7501&Ver=5';
+  expect((await checkFixture(revisedAgenda, { url: updatedUrl, meetings: listing.replace('7501&amp;Ver=4', '7501&amp;Ver=5') })).state).toBe('processed');
+  await page.reload();
+  await expect(page.getByText('6 application observations')).toBeVisible();
+  await list.getByRole('button', { name: /PL\/26\/0041.*Council meeting 7501/ }).click();
+  await expect(detail.getByText('REFUSE due to loss of original fabric.')).toBeVisible();
+  await detail.getByText('Earlier agenda version', { exact: false }).click();
+  await expect(detail.getByRole('region', { name: 'Earlier agenda version', exact: true }).getByRole('link', { name: 'Agenda item 17.' }))
+    .toHaveAttribute('href', `${agendaUrl}#AI17`);
 });
 
 // Run the same check-now entry point in a separate process. Stop at the filesystem
@@ -292,18 +370,25 @@ test('interrupted report publication preserves the last finished check and a fre
     await page.goto(server.resolvedUrls!.local[0]);
     await expect(page.getByText('A newer check has no saved result yet.', { exact: false })).toBeVisible({ timeout: 2000 });
     await expect(page.locator('.agenda-check time').first()).toHaveAttribute('datetime', first.finishedAt);
-    const entry = page.getByRole('region', { name: 'Choose a change' }).getByRole('button', { name: 'PL/26/0041 · Twin Hall' });
+    const entry = page.getByRole('region', { name: 'Choose a change' }).getByRole('button', { name: 'PL/26/0041 · Twin Hall · 4 November 2026' });
     await entry.click();
     const detail = page.getByRole('region', { name: 'Selected change' });
     await expect(detail.getByText('GRANT subject to conditions.')).toBeVisible();
     await expect(detail.getByText('REFUSE due to loss of original fabric.')).toHaveCount(0);
+
+    const later = await checkFixture(laterAgenda, { date: '2026-12-02', url: laterAgendaUrl });
+    expect(later.state).toBe('processed');
+    await page.reload();
+    await expect(page.getByText('5 application observations')).toBeVisible();
+    await expect(page.getByRole('link', { name: 'Incomplete agenda check for 4 November 2026' }))
+      .toHaveAttribute('href', agendaUrl, { timeout: 2000 });
 
     const restarted = await startCheckProcess(revisedAgenda, false);
     expect(await restarted.result).toMatchObject({ state: 'processed', agenda: { url: agendaUrl } });
     expect(await restarted.exited).toEqual([0, null]);
     await page.reload();
     await entry.click();
-    await expect(page.getByText('A newer check has no saved result yet.', { exact: false })).toHaveCount(0);
+    await expect(page.getByRole('link', { name: 'Incomplete agenda check for 4 November 2026' })).toHaveCount(0);
     await expect(detail.getByText('REFUSE due to loss of original fabric.')).toBeVisible();
     await detail.getByText('Earlier agenda version', { exact: false }).click();
     await expect(detail.getByText('GRANT subject to conditions.')).toBeVisible();

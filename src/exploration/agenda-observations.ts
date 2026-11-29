@@ -38,6 +38,7 @@ export interface AgendaObservation {
   sourceAssertions: { section: string; field: string; value: string; reference: string }[];
   conflicts: string[];
   meetingDate: string;
+  meetingReference?: string;
   publicationDate: string | null;
   retrievedAt: string;
   itemId: string;
@@ -79,11 +80,54 @@ export interface AgendaObservations {
   items: AgendaItemResult[];
 }
 
+export interface AgendaSourceIdentity {
+  url: string;
+  meetingDate: string;
+}
+
 export interface DiscoveryDisplay {
   lastCheck: { finishedAt: string; state: 'processed' | 'unchanged' | 'failed' | 'no-agenda'; reason: string | null } | null;
   agendas: AgendaObservations[];
-  pendingSince: string | null;
+  incompleteChecks: { startedAt: string; agenda: AgendaSourceIdentity | null }[];
+  unreadableReports: number;
   fixture?: true;
+}
+
+export interface AgendaObservationVersion {
+  record: AgendaObservation;
+  agenda: AgendaObservations;
+}
+
+export function exploreAgendaHistory(agendas: AgendaObservations[]) {
+  const versions = new Map<string, AgendaObservationVersion[]>();
+  for (const agenda of agendas) {
+    for (const record of agenda.records) {
+      const history = versions.get(record.id) ?? [];
+      history.push({ record, agenda });
+      versions.set(record.id, history);
+    }
+  }
+  const observations = [...versions.values()].map(([latest]) => latest.record);
+  const applications = new Map<string, AgendaObservation[]>();
+  const sameDayItems = new Map<string, AgendaObservation[]>();
+  for (const record of observations) {
+    const related = applications.get(record.applicationKey) ?? [];
+    related.push(record);
+    applications.set(record.applicationKey, related);
+
+    const dateAndItem = JSON.stringify([record.applicationKey, record.meetingDate, record.itemNumber || record.itemId]);
+    const similar = sameDayItems.get(dateAndItem) ?? [];
+    similar.push(record);
+    sameDayItems.set(dateAndItem, similar);
+  }
+  const meetingLabels = new Map<string, string>();
+  for (const similar of sameDayItems.values()) {
+    if (similar.length < 2) continue;
+    for (const record of similar) {
+      if (record.meetingReference) meetingLabels.set(record.id, `Council meeting ${record.meetingReference}`);
+    }
+  }
+  return { observations, versions, applications, meetingLabels };
 }
 
 export const observationName = (record: AgendaObservation) => `${record.reference} · ${record.site}`;

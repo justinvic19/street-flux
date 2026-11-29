@@ -5,7 +5,7 @@ import { z } from 'zod';
 import type { AgendaObservations } from '../../src/exploration/agenda-observations.ts';
 import { listedAgenda, parserVersion, readAgenda } from './reading-v2.ts';
 import { matchReferences } from './osm.ts';
-import { discoveryDirectory, readSavedRuns } from './runs.ts';
+import { discoveryDirectory, readSavedRuns, selectedAgendaFile } from './runs.ts';
 import type { Attempt, DiscoveryRun } from './runs.ts';
 
 export const listingUrl = 'https://democracy.reading.gov.uk/ieListMeetings.aspx?CommitteeId=143';
@@ -114,6 +114,7 @@ export async function checkReadingAgenda({
       state = 'no-agenda';
       reason = 'No agenda was advertised within the checked meeting dates.';
     } else {
+      await writeFile(resolve(directory, selectedAgendaFile), JSON.stringify(agenda) + '\n', { flag: 'wx' });
       const snapshot = await acquire(agenda.url, 'agenda');
       const meeting = agenda;
       const previous = (await readSavedRuns(outputRoot)).completed.find(run =>

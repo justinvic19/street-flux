@@ -16,12 +16,12 @@ export type MapConfig = {
   labelDirections?: { [id: string]: 'left' | 'right' | 'top' | 'bottom' };
   referenceLabels?: string[];
 };
-type Props = { entries: Entry[]; observations: AgendaObservation[]; selectedId: string | null; config: MapConfig; onSelect: (id: string) => void };
+type Props = { entries: Entry[]; observations: AgendaObservation[]; meetingLabels: ReadonlyMap<string, string>; selectedId: string | null; config: MapConfig; onSelect: (id: string) => void };
 type MapPart = { shape: Point | LineString | Polygon; showLabel: boolean };
-type MapEntry = { id: string; name: string; meetingDate?: string; geometryLabel: string; deliveryEmphasis: boolean; reference: boolean; parts: MapPart[] };
+type MapEntry = { id: string; name: string; meetingLabel?: string; geometryLabel: string; deliveryEmphasis: boolean; reference: boolean; parts: MapPart[] };
 type Path = { id: string; layer: L.GeoJSON; element: Element };
 
-export default function MapView({ entries, observations, selectedId, config, onSelect }: Props) {
+export default function MapView({ entries, observations, meetingLabels, selectedId, config, onSelect }: Props) {
   const host = useRef<HTMLDivElement>(null);
   const paths = useRef<Path[]>([]);
   const mapRef = useRef<L.Map | null>(null);
@@ -34,7 +34,9 @@ export default function MapView({ entries, observations, selectedId, config, onS
     const mappedEntries: MapEntry[] = [
       ...entries.map(entry => ({ id: entry.id, name: entry.name, geometryLabel: entry.geometryLabel, deliveryEmphasis: entry.deliveryEmphasis,
         reference: false, parts: entry.record.geometry ? [{ shape: entry.record.geometry.shape, showLabel: true }] : [] })),
-      ...observations.map(record => ({ id: record.id, name: observationName(record), meetingDate: record.meetingDate, geometryLabel: matchLabel(record), deliveryEmphasis: false,
+      ...observations.map(record => ({ id: record.id, name: observationName(record),
+        meetingLabel: [formatDate(record.meetingDate), meetingLabels.get(record.id)].filter(Boolean).join(' · '),
+        geometryLabel: matchLabel(record), deliveryEmphasis: false,
         reference: true, parts: record.match.features.map((feature, index) => ({ shape: feature.geometry,
           showLabel: record.match.state === 'possible' ? Boolean(feature.properties.candidateId) : index === 0 })) })),
     ];
@@ -97,7 +99,7 @@ export default function MapView({ entries, observations, selectedId, config, onS
         const element = part.getElement();
         if (!element) return;
         element.setAttribute('role', 'button'); element.setAttribute('tabindex', '0');
-        element.setAttribute('aria-label', `Select ${entry.name} on map${entry.meetingDate ? ` · ${formatDate(entry.meetingDate)}` : ''}`);
+        element.setAttribute('aria-label', `Select ${entry.name} on map${entry.meetingLabel ? ` · ${entry.meetingLabel}` : ''}`);
         element.addEventListener('keydown', event => {
           const key = (event as KeyboardEvent).key;
           if (key === 'Enter' || key === ' ') { event.preventDefault(); event.stopPropagation(); onSelect(entry.id); }
@@ -117,7 +119,7 @@ export default function MapView({ entries, observations, selectedId, config, onS
     }); observer.observe(host.current!);
     const controls = paths.current;
     return () => { observer.disconnect(); controls.length = 0; map.remove(); mapRef.current = null; };
-  }, [entries, observations, config, onSelect]);
+  }, [entries, observations, meetingLabels, config, onSelect]);
 
   useEffect(() => {
     for (const { id, element } of paths.current) {
@@ -135,6 +137,6 @@ export default function MapView({ entries, observations, selectedId, config, onS
     }}>Zoom to selected location</button>
     {candidates.length > 0 && <div className="overlap-choices" role="region" aria-label="Overlapping locations" ref={candidatePanel}><p>Several approximate locations overlap here. Choose a change:</p>{candidates.map(entry => <button key={entry.id} onClick={() => {
       onSelect(entry.id); setCandidates([]); (paths.current.find(path => path.id === entry.id)?.element as SVGElement | undefined)?.focus();
-    }}>{entry.name}{entry.meetingDate && ` · ${formatDate(entry.meetingDate)}`}</button>)}</div>}
+    }}>{entry.name}{entry.meetingLabel && ` · ${entry.meetingLabel}`}</button>)}</div>}
   </>;
 }
