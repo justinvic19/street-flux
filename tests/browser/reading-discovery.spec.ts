@@ -832,7 +832,7 @@ test('a saved listing identifies its bounded previous targets when selection was
   await expect(page.getByText('No fully successful check saved.')).toBeVisible();
 });
 
-test('a parser-level unsupported capture retains dated source evidence and attribution after recovery', async ({ page }) => {
+test('a parser-level unsupported capture retains dated source evidence and attribution after recovery', async ({ page }, testInfo) => {
   const supported = await checkFixture(supportedAgenda);
   const failed = await checkFixture('<main><h1>Synthetic unrecognised agenda structure</h1></main>');
   expect(failed).toMatchObject({ state: 'failed', observations: null });
@@ -840,6 +840,9 @@ test('a parser-level unsupported capture retains dated source evidence and attri
   await page.goto('/');
   await expect(page.getByText('Last successful check', { exact: false }).locator('time')).toHaveAttribute('datetime', supported.finishedAt);
   await expect(page.getByText('3 application observations')).toBeVisible();
+
+  await page.getByText('Agenda item accounting', { exact: true }).click();
+  await expect(page.getByRole('link', { name: 'Council agenda for 4 November 2026' })).toHaveAttribute('href', agendaUrl);
 
   await checkFixture(revisedAgenda);
   await page.reload();
@@ -853,6 +856,7 @@ test('a parser-level unsupported capture retains dated source evidence and attri
   await expect(history.getByText('Reading Borough Council, Planning Applications Committee', { exact: false })).toBeVisible();
   await expect(history.getByText('Private local working basis for council-authored agenda text', { exact: false })).toBeVisible();
   await expect(history.getByRole('link', { name: /Agenda item/ })).toHaveCount(0);
+  await history.screenshot({ path: testInfo.outputPath('unsupported-capture-history.png') });
 });
 
 test('saved shapes with swapped coordinates or missing source nodes stay available through the agenda list', async ({ page }) => {

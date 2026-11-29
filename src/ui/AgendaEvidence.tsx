@@ -77,7 +77,6 @@ export function AgendaCheck({ discovery, observationCount, applicationCount }: {
       {earlierAgendas.length > 0 && <details><summary>Earlier saved agenda accounting</summary>
         {earlierAgendas.map(agenda => <details key={`${agenda.agendaUrl}:${agenda.retrievedAt}`}>
           <summary>{agenda.unsupported && "Unsupported capture · "}Meeting {formatDate(agenda.meetingDate)} · Retrieved <time dateTime={agenda.retrievedAt}>{retrieval(agenda.retrievedAt)}</time></summary>
-          <p><a href={agenda.agendaUrl}>Council agenda for {formatDate(agenda.meetingDate)}</a></p>
           <AgendaAccounting agenda={agenda} />
         </details>)}
       </details>}
@@ -87,6 +86,7 @@ export function AgendaCheck({ discovery, observationCount, applicationCount }: {
 
 function AgendaAccounting({ agenda }: { agenda: SavedAgendaCapture }) {
   return <>
+    <p><a href={agenda.agendaUrl}>Council agenda for {formatDate(agenda.meetingDate)}</a></p>
     {agenda.unsupported && <>
       <p>{agenda.reason}</p>
       {!agenda.observations && <p>Item accounting unavailable for this capture.</p>}
