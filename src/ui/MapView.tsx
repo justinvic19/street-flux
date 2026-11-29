@@ -16,12 +16,12 @@ export type MapConfig = {
   labelDirections?: { [id: string]: 'left' | 'right' | 'top' | 'bottom' };
   referenceLabels?: string[];
 };
-type Props = { entries: Entry[]; observations: AgendaObservation[]; meetingLabels: ReadonlyMap<string, string>; itemLabels: ReadonlyMap<string, string>; selectedId: string | null; config: MapConfig; onSelect: (id: string) => void };
+type Props = { entries: Entry[]; observations: AgendaObservation[]; meetingLabels: ReadonlyMap<string, string>; itemLabels: ReadonlyMap<string, string>; fixtureLabel?: string; selectedId: string | null; config: MapConfig; onSelect: (id: string) => void };
 type MapPart = { shape: Point | LineString | Polygon; showLabel: boolean };
-type MapEntry = { id: string; name: string; meetingLabel?: string; geometryLabel: string; deliveryEmphasis: boolean; reference: boolean; parts: MapPart[] };
+type MapEntry = { id: string; name: string; meetingLabel?: string; fixtureLabel?: string; geometryLabel: string; deliveryEmphasis: boolean; reference: boolean; parts: MapPart[] };
 type Path = { id: string; layer: L.GeoJSON; element: Element };
 
-export default function MapView({ entries, observations, meetingLabels, itemLabels, selectedId, config, onSelect }: Props) {
+export default function MapView({ entries, observations, meetingLabels, itemLabels, fixtureLabel, selectedId, config, onSelect }: Props) {
   const host = useRef<HTMLDivElement>(null);
   const paths = useRef<Path[]>([]);
   const mapRef = useRef<L.Map | null>(null);
@@ -34,7 +34,7 @@ export default function MapView({ entries, observations, meetingLabels, itemLabe
     const mappedEntries: MapEntry[] = [
       ...entries.map(entry => ({ id: entry.id, name: entry.name, geometryLabel: entry.geometryLabel, deliveryEmphasis: entry.deliveryEmphasis,
         reference: false, parts: entry.record.geometry ? [{ shape: entry.record.geometry.shape, showLabel: true }] : [] })),
-      ...observations.map(record => ({ id: record.id, name: observationName(record),
+      ...observations.map(record => ({ id: record.id, name: observationName(record), fixtureLabel,
         meetingLabel: [formatDate(record.meetingDate), meetingLabels.get(record.id), itemLabels.get(record.id)].filter(Boolean).join(' · '),
         geometryLabel: matchLabel(record), deliveryEmphasis: false,
         reference: true, parts: record.match.features.map((feature, index) => ({ shape: feature.geometry,
@@ -83,9 +83,9 @@ export default function MapView({ entries, observations, meetingLabels, itemLabe
       if (showLabel) {
         const label = document.createElement('span');
         const title = document.createElement('strong'); title.textContent = [`${index + 1} ${entry.name}`, itemLabels.get(entry.id)].filter(Boolean).join(" · ");
-        const subtitle = document.createElement('span'); subtitle.textContent = entry.geometryLabel;
+        const subtitle = document.createElement('span'); subtitle.textContent = [entry.geometryLabel, entry.fixtureLabel].filter(Boolean).join(' · ');
         const full = document.createElement('span'); full.className = 'map-full-label'; full.append(title, document.createElement('br'), subtitle);
-        const short = document.createElement('strong'); short.className = 'map-short-label'; short.textContent = String(index + 1);
+        const short = document.createElement('strong'); short.className = 'map-short-label'; short.textContent = entry.fixtureLabel ? `${index + 1} · Synthetic` : String(index + 1);
         label.append(full, short);
         layer.bindTooltip(label, { permanent: true, direction: config.labelDirections?.[entry.id] ?? 'top', className: 'proposal-label', offset: [0, -3] });
       }
@@ -99,7 +99,7 @@ export default function MapView({ entries, observations, meetingLabels, itemLabe
         const element = part.getElement();
         if (!element) return;
         element.setAttribute('role', 'button'); element.setAttribute('tabindex', '0');
-        element.setAttribute('aria-label', `Select ${entry.name} on map${entry.meetingLabel ? ` · ${entry.meetingLabel}` : ''}`);
+        element.setAttribute('aria-label', [`Select ${entry.name} on map`, entry.meetingLabel, entry.fixtureLabel].filter(Boolean).join(' · '));
         element.addEventListener('keydown', event => {
           const key = (event as KeyboardEvent).key;
           if (key === 'Enter' || key === ' ') { event.preventDefault(); event.stopPropagation(); onSelect(entry.id); }
@@ -119,7 +119,7 @@ export default function MapView({ entries, observations, meetingLabels, itemLabe
     }); observer.observe(host.current!);
     const controls = paths.current;
     return () => { observer.disconnect(); controls.length = 0; map.remove(); mapRef.current = null; };
-  }, [entries, observations, meetingLabels, itemLabels, config, onSelect]);
+  }, [entries, observations, meetingLabels, itemLabels, fixtureLabel, config, onSelect]);
 
   useEffect(() => {
     for (const { id, element } of paths.current) {
@@ -137,6 +137,6 @@ export default function MapView({ entries, observations, meetingLabels, itemLabe
     }}>Zoom to selected location</button>
     {candidates.length > 0 && <div className="overlap-choices" role="region" aria-label="Overlapping locations" ref={candidatePanel}><p>Several approximate locations overlap here. Choose a change:</p>{candidates.map(entry => <button key={entry.id} onClick={() => {
       onSelect(entry.id); setCandidates([]); (paths.current.find(path => path.id === entry.id)?.element as SVGElement | undefined)?.focus();
-    }}>{entry.name}{entry.meetingLabel && ` · ${entry.meetingLabel}`}</button>)}</div>}
+    }}>{[entry.name, entry.meetingLabel, entry.fixtureLabel].filter(Boolean).join(' · ')}</button>)}</div>}
   </>;
 }

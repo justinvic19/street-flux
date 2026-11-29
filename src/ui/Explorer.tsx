@@ -4,7 +4,7 @@ import { explore, formatDate } from '../exploration';
 import type { Catalogue } from '../catalogue';
 import type { Entry } from '../exploration';
 import { agendaItemLabel, exploreAgendaHistory, matchLabel, observationName } from '../exploration/agenda-observations';
-import type { DiscoveryDisplay } from '../exploration/agenda-observations';
+import type { AgendaObservation, DiscoveryDisplay } from '../exploration/agenda-observations';
 import { AgendaCheck, ObservationDetail } from './AgendaEvidence';
 import type { MapConfig } from './MapView';
 
@@ -26,10 +26,14 @@ export function Explorer({ catalogue, locationId, asOfDate, mapConfig, discovery
   const history = useMemo(() => exploreAgendaHistory(agendas.flatMap(capture => capture.observations ? [capture.observations] : [])), [agendas]);
   const { observations, meetingLabels, itemLabels } = history;
   const fixtureLabel = discovery?.fixture ? 'Synthetic fixture observation' : undefined;
+  const describeObservation = (record: AgendaObservation) => [
+    observationName(record), formatDate(record.meetingDate), agendaItemLabel(record), meetingLabels.get(record.id), fixtureLabel,
+  ].filter(Boolean).join(' · ');
   const selectedVersions = selectedId ? history.versions.get(selectedId) : undefined;
   const selectedObservation = selectedVersions?.[0].record;
   const relatedObservations = selectedObservation ? history.applications.get(selectedObservation.applicationKey) ?? [] : [];
   const selectedName = selected?.name ?? (selectedObservation && observationName(selectedObservation));
+  const selectedDescription = selectedObservation ? describeObservation(selectedObservation) : selectedName;
   if (!model.location) return <main><h1>Location unavailable</h1><p>No catalogue is available for this location.</p></main>;
   return <>
     <a className="skip-link" href="#changes">Skip to changes</a>
@@ -55,7 +59,7 @@ export function Explorer({ catalogue, locationId, asOfDate, mapConfig, discovery
               <span className="geometry-label">{entry.geometryLabel}{selectedId === entry.id ? ' · Selected' : ''}</span>
             </button>
           </li>)}{observations.map((record, i) => <li key={record.id}>
-            <button className={`change-card ${selectedId === record.id ? 'is-selected' : ''}`} aria-label={[observationName(record), formatDate(record.meetingDate), agendaItemLabel(record), meetingLabels.get(record.id), fixtureLabel].filter(Boolean).join(' · ')} aria-pressed={selectedId === record.id} aria-controls="selected-change" onClick={() => select(record.id)}>
+            <button className={`change-card ${selectedId === record.id ? 'is-selected' : ''}`} aria-label={describeObservation(record)} aria-pressed={selectedId === record.id} aria-controls="selected-change" onClick={() => select(record.id)}>
               <span className="card-heading"><span className="place-number">{model.entries.length + i + 1}</span><strong>{observationName(record)}</strong></span>
               <span className="kind">{fixtureLabel ?? "Automatically discovered application observation"}</span>
               <span>Committee meeting {formatDate(record.meetingDate)}{meetingLabels.has(record.id) && ` · ${meetingLabels.get(record.id)}`}{itemLabels.has(record.id) && ` · ${itemLabels.get(record.id)}`}</span>
@@ -66,13 +70,13 @@ export function Explorer({ catalogue, locationId, asOfDate, mapConfig, discovery
         </section>
         <section aria-labelledby="map-title" className="map-section">
           <div className="section-heading"><h2 id="map-title">Where change is being considered</h2><span aria-label="North is up">N ↑</span></div>
-          <div className="map-frame"><MapFailure><Suspense fallback={<p>Loading map… The list is ready to use.</p>}><MapView entries={model.entries} observations={observations} meetingLabels={meetingLabels} itemLabels={itemLabels} selectedId={selectedId} config={mapConfig} onSelect={select} /></Suspense></MapFailure></div>
+          <div className="map-frame"><MapFailure><Suspense fallback={<p>Loading map… The list is ready to use.</p>}><MapView entries={model.entries} observations={observations} meetingLabels={meetingLabels} itemLabels={itemLabels} fixtureLabel={fixtureLabel} selectedId={selectedId} config={mapConfig} onSelect={select} /></Suspense></MapFailure></div>
           <div className="legend"><span><i className="swatch" />Delivery unverified</span><span><i className="swatch strong" />Work reported (dated)</span>{observations.length > 0 && <span><i className="swatch reference-swatch" />Existing reference from an agenda match</span>}</div>
           <p className="map-note">Dashed shapes are approximate locations, not site, demolition or impact boundaries. Numbers match the list. Dark outline = selected. Corridor width is a screen symbol, not an affected area.</p>
           <p className="map-note">Sparse existing-place reference, checked {formatDate(mapConfig.checked)}. No live basemap. <a href={mapConfig.referenceDownload} download="reading-reference.geojson">Reference GeoJSON</a> · <a href={mapConfig.indicativeDownload} download="reading-indicative-geometry.geojson">Indicative GeoJSON</a> · <a href="https://opendatacommons.org/licenses/odbl/1-0/">ODbL 1.0</a></p>
         </section>
       </div>
-      <p className="selection-announcement" role="status" aria-live="polite">{model.entries.length + observations.length} changes. {selectedName ? `Selected: ${selectedName}. Evidence below.` : 'Select a place to explore its evidence.'}</p>
+      <p className="selection-announcement" role="status" aria-live="polite">{model.entries.length + observations.length} changes. {selectedDescription ? `Selected: ${selectedDescription} · Evidence below.` : 'Select a place to explore its evidence.'}</p>
       <section id="selected-change" aria-label="Selected change" className="selected-detail">
         {selected ? <Detail entry={selected} sources={model.sources} /> : selectedVersions
           ? <ObservationDetail versions={selectedVersions} related={relatedObservations} meetingLabels={meetingLabels} onSelect={select} fixture={discovery?.fixture} />

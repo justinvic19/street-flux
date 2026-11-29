@@ -334,14 +334,14 @@ test('map controls distinguish different same-day meetings when their item numbe
   const list = page.getByRole('region', { name: 'Choose a change' });
   const detail = page.getByRole('region', { name: 'Selected change' });
   await expect(list.getByRole('button', { name: /PL\/26\/0041.*Council meeting 7601/ })).toBeVisible({ timeout: 2000 });
-  const mapControl = page.getByRole('button', { name: 'Select PL/26/0041 · Twin Hall on map · 4 November 2026 · Council meeting 7601', exact: true }).first();
+  const mapControl = page.getByRole('button', { name: 'Select PL/26/0041 · Twin Hall on map · 4 November 2026 · Council meeting 7601 · Synthetic fixture observation', exact: true }).first();
   await mapControl.press('Enter');
   await expect(detail.getByRole('link', { name: 'Agenda item 21.' })).toHaveAttribute('href', `${otherUrl}#AI21`);
   await mapControl.scrollIntoViewIfNeeded();
   const bounds = (await mapControl.boundingBox())!;
   await page.mouse.click(bounds.x + bounds.width / 2, bounds.y + bounds.height / 2);
   const choices = page.getByRole('region', { name: 'Overlapping locations' });
-  await choices.getByRole('button', { name: 'PL/26/0041 · Twin Hall · 4 November 2026 · Council meeting 7501', exact: true }).click();
+  await choices.getByRole('button', { name: 'PL/26/0041 · Twin Hall · 4 November 2026 · Council meeting 7501 · Synthetic fixture observation', exact: true }).click();
   await expect(detail.getByRole('link', { name: 'Agenda item 17.' })).toHaveAttribute('href', `${agendaUrl}#AI17`);
 });
 
@@ -770,16 +770,22 @@ test('the list, map and overlap controls distinguish repeated applications at di
   await expect(item21.getByText('Agenda item 21.', { exact: false })).toBeVisible();
 
   const mapControl = page.getByRole('button', { name: /Select PL\/26\/0041.*on map.*Agenda item 21/ }).first();
+  await expect(mapControl).toHaveAccessibleName(/Synthetic fixture observation/);
+  await expect(page.locator('.map-full-label').filter({ hasText: /PL\/26\/0041.*Synthetic fixture observation/ }).first()).toBeVisible();
   await mapControl.press('Enter');
   await expect(detail.getByRole('link', { name: 'Agenda item 21.' })).toHaveAttribute('href', agendaUrl + '#AI21');
+  await expect(page.getByRole('status').filter({ hasText: 'Selected:' })).toContainText('Agenda item 21.');
 
   await mapControl.scrollIntoViewIfNeeded();
   const bounds = (await mapControl.boundingBox())!;
   await page.mouse.click(bounds.x + bounds.width / 2, bounds.y + bounds.height / 2);
   const choices = page.getByRole('region', { name: 'Overlapping locations' });
   await choices.screenshot({ path: testInfo.outputPath('same-meeting-items.png') });
-  await choices.getByRole('button', { name: /PL\/26\/0041.*Agenda item 17/ }).click();
+  const choice = choices.getByRole('button', { name: /PL\/26\/0041.*Agenda item 17.*Synthetic fixture observation/ });
+  await expect(choice).toContainText('Synthetic fixture observation');
+  await choice.click();
   await expect(detail.getByRole('link', { name: 'Agenda item 17.' })).toHaveAttribute('href', agendaUrl + '#AI17');
+  await expect(page.getByRole('status').filter({ hasText: 'Selected:' })).toContainText('Agenda item 17.');
 });
 
 test('an older check finishing late does not undo recovery of an interrupted selection', async ({ page }) => {
