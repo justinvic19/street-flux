@@ -2,6 +2,7 @@ import { createHash } from 'node:crypto';
 import { readdir, readFile, realpath } from 'node:fs/promises';
 import { resolve } from 'node:path';
 import { z } from 'zod';
+import { coordinateSchema, shapeSchema } from '../../src/catalogue/index.ts';
 import type { AgendaObservations, AgendaSourceIdentity, DiscoveryCheckState, DiscoveryScope, MeetingCheck } from '../../src/exploration/agenda-observations.ts';
 
 export const discoveryDirectory = '.local/reading-discovery';
@@ -114,16 +115,21 @@ export function sameAgendaVersion(a: VersionEvidence, b: VersionEvidence) {
 
 const httpsUrl = z.url({ protocol: /^https$/ });
 const agendaSource = z.object({ url: httpsUrl, meetingDate: z.iso.date() });
-const position = z.tuple([z.number(), z.number()]);
 const referenceFeature = z.object({
   type: z.literal('Feature'),
-  geometry: z.discriminatedUnion('type', [
-    z.object({ type: z.literal('Point'), coordinates: position }),
-    z.object({ type: z.literal('LineString'), coordinates: z.array(position).min(2) }),
-    z.object({ type: z.literal('Polygon'), coordinates: z.array(z.array(position).min(4)).min(1) }),
+  geometry: z.union([
+    z.object({ type: z.literal('Point'), coordinates: coordinateSchema }),
+    shapeSchema,
   ]),
-  properties: z.object({ candidateId: z.string().optional() }),
+  properties: z.object({
+    crs: z.literal('EPSG:4326; longitude, latitude'),
+    candidateId: z.string().optional(),
+  }),
 });
+
+export function validSavedReference(feature: unknown) {
+  return referenceFeature.safeParse(feature).success;
+}
 // Validate the saved fields used to compare runs and render evidence, retaining the complete parsed reports.
 const observation = z.object({
   id: z.string(), applicationKey: z.string(), itemId: z.string(), itemNumber: z.string(),
@@ -135,7 +141,7 @@ const observation = z.object({
   match: z.object({
     state: z.enum(['broad', 'specific', 'unmapped', 'possible']),
     names: z.array(z.string()), rationale: z.string(), limitations: z.string(),
-    features: z.array(referenceFeature),
+    features: z.array(z.unknown()),
     candidates: z.array(z.object({ id: z.string(), name: z.string(), role: z.string(), rationale: z.string() })).optional(),
     rejected: z.array(z.object({ osmId: z.number(), objectType: z.string().optional(), reason: z.string() })),
   }),

@@ -684,3 +684,24 @@ test('a fully unsupported revision retains dated item accounting after recovery'
   await expect(capture.getByText('Unsupported application heading; needs review', { exact: false })).toBeVisible();
   await expect(page.getByText('Saved coverage may be stale or incomplete.')).toHaveCount(0);
 });
+
+test('invalid saved reference geometry leaves usable agenda evidence and the rest of the map', async ({ page }) => {
+  const result = await checkFixture(supportedAgenda);
+  const reportPath = resolve(result.directory, 'run.json');
+  const report = JSON.parse(await readFile(reportPath, 'utf8'));
+  const [first, second] = report.results[0].observations.records;
+  first.match.features[0].geometry = { type: 'Point', coordinates: [190, 51.45] };
+  second.match.features[0].geometry = { type: 'Polygon', coordinates: [[[-.97, 51.45], [-.96, 51.45], [-.96, 51.46], [-.97, 51.46]]] };
+  await writeFile(reportPath, JSON.stringify(report));
+
+  await page.goto('/');
+  const list = page.getByRole('region', { name: 'Choose a change' });
+  const detail = page.getByRole('region', { name: 'Selected change' });
+  for (const ref of ['0041', '0042']) {
+    await list.getByRole('button', { name: 'PL/26/' + ref + ' · Twin Hall' }).click();
+    await expect(detail.getByText('Saved reference geometry did not pass validation.', { exact: false })).toBeVisible();
+    await expect(detail.getByRole('link', { name: 'Agenda item 17.' })).toHaveAttribute('href', agendaUrl + '#AI17');
+    await expect(page.getByRole('button', { name: 'Select PL/26/' + ref + ' · Twin Hall on map' })).toHaveCount(0);
+  }
+  await expect(page.getByRole('button', { name: 'Select Friar Street enhancements on map' })).toBeVisible();
+});

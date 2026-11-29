@@ -7,10 +7,10 @@ const date = z.union([day, z.string().regex(/^\d{4}-(0[1-9]|1[0-2])$/), z.string
 const url = z.url({ protocol: /^https?$/ });
 const sources = z.array(text).min(1);
 const claim = z.object({ text, sources });
-const coordinate = z.tuple([z.number().min(-180).max(180), z.number().min(-90).max(90)]);
+export const coordinateSchema = z.tuple([z.number().min(-180).max(180), z.number().min(-90).max(90)]);
 const rawShapeSchema = z.discriminatedUnion('type', [
-  z.object({ type: z.literal('LineString'), coordinates: z.array(coordinate).min(2) }),
-  z.object({ type: z.literal('Polygon'), coordinates: z.array(z.array(coordinate).min(4)).length(1) }),
+  z.object({ type: z.literal('LineString'), coordinates: z.array(coordinateSchema).min(2) }),
+  z.object({ type: z.literal('Polygon'), coordinates: z.array(z.array(coordinateSchema).min(4)).length(1) }),
 ]);
 export const shapeSchema = rawShapeSchema.superRefine((shape, ctx) => {
   const points = shape.type === 'Polygon' ? shape.coordinates[0] : shape.coordinates;

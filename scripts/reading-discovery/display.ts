@@ -1,6 +1,6 @@
 import type { Plugin } from 'vite';
 import type { AgendaObservations, DiscoveryDisplay } from '../../src/exploration/agenda-observations.ts';
-import { agendaCaptures, meetingResults, readSavedRuns, sameAgendaVersion } from './runs.ts';
+import { agendaCaptures, meetingResults, readSavedRuns, sameAgendaVersion, validSavedReference } from './runs.ts';
 import { meetingIdentity, meetingReference, readingObservationId } from './reading-v2.ts';
 import { defaultCadenceMs, readDiscoveryActivity } from './schedule.ts';
 
@@ -13,7 +13,12 @@ function displayCapture(agenda: AgendaObservations, retrievedAt: string): Agenda
   const records = agenda.records.map(record => {
     const id = readingObservationId(record.applicationKey, agenda.agendaUrl, record.itemId);
     ids.set(record.id, id);
-    return { ...record, ...captureTime, id, meetingReference: reference };
+    const match = record.match.features.every(validSavedReference) ? record.match : {
+      state: 'unmapped' as const, role: 'no usable reference geography', names: [],
+      rationale: 'Saved reference geometry did not pass validation.',
+      limitations: record.match.limitations, features: [], rejected: record.match.rejected,
+    };
+    return { ...record, ...captureTime, id, meetingReference: reference, match };
   });
   const items = agenda.items.map(item => ({ ...item, observationIds: item.observationIds.map(id => ids.get(id) ?? id) }));
   return { ...agenda, ...captureTime, records, items };
