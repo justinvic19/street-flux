@@ -3,10 +3,10 @@
   "id": "streetflux",
   "repository": "justinvic19/street-flux",
   "spec": 12,
-  "tickets": [13, 14, 15],
+  "tickets": [14, 15],
   "base": "aae146a2da6c917f187208c10698fd54c51b7736",
   "branch": "afk/spec-12",
-  "requiredClosedIssues": [13],
+  "requiredClosedIssues": [],
   "dockerImage": "streetflux-afk:0.1",
   "taskNamePrefix": "StreetFlux-AFK",
   "roles": {

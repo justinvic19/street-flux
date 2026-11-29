@@ -2,7 +2,7 @@
 
 This pilot wraps pinned Sandcastle 0.14.1 with subscription quota, a persistent pause and a single-worker lock. Matt's installed, unchanged `implement-spec` skill owns ticket progression, TDD and independent review. This is separate from the application's council-agenda schedule. Application code is unchanged by this harness.
 
-The included [StreetFlux configuration](project.json) selects spec #12, tickets #13–#15 and the existing #13 base/acceptance blocker. The runner can instead use another reviewed project configuration. It does not accept, close or repeat an existing delivery merely because it is configured. Implementation uses the configured hosted implementation role; fresh independent reviews use the configured review role. Local coding agents remain disabled.
+The included [StreetFlux configuration](project.json) selects only the independent #14 → #15 scope of spec #12, preserving the existing #13 implementation at its base. #13 remains open for the live council access challenge; this scope cannot accept #13 or complete parent #12. Controlled fixtures establish history, scheduling and failure behaviour, not successful live integration. See [project instructions](project-instructions.md) and the tickets for the owner-authorised dependency reassessment. The runner can instead use another reviewed project configuration. Implementation uses the configured hosted implementation role; fresh independent reviews use the configured review role. Local coding agents remain disabled.
 
 ## How the pieces fit together
 
@@ -114,7 +114,7 @@ Portability here means another GitHub project using the same Node 24.19, Windows
 
    `configure` reads `.sandcastle/project.json` by default. `configure --project PATH` selects an alternate reviewed configuration; that selection is saved with the job. `--project` cannot override a job during `tick`, and the model cannot broaden scope by supplying new issue numbers. The older `--spec`/`--base` options, if supplied, must match the configuration. `project` shows the saved job's settings, or validates the default configuration before a job exists.
 
-Disable a project's timer before replacing its configuration or controller source. Keep its Windows and Linux copies aligned, configure the reviewed job again, and rerun readiness when inputs change. Human/failure/crash blocks require inspection; portability does not clear them. The StreetFlux installation must retain its #13 blocker during migration. Upstream skills are unchanged, and each project still has separate worktrees, state, verification and human acceptance.
+Disable a project's timer before replacing its configuration or controller source. Keep its Windows and Linux copies aligned, configure the reviewed job again, and rerun readiness when inputs change. Human/failure/crash blocks require inspection; portability does not clear them. The owner-authorised #14/#15 scope removes the global closed-#13 prerequisite without changing #13's live acceptance blocker. Upstream skills are unchanged, and each project still has separate worktrees, state, verification and human acceptance.
 
 ## Runtime
 
@@ -144,7 +144,7 @@ For direct WSL use, the equivalent environment variables are `AFK_CODEX_BIN`, `A
 | --- | --- |
 | `status` | Read saved status; never starts an agent. |
 | `project` | Show the configured job's project settings, or validate the default project file before configuration. |
-| `plan` | Read-only dispatch decision including scope/readiness, pause, quota and the existing #13 blocker when armed. |
+| `plan` | Read-only dispatch decision including scope/readiness, pause, quota and configured prior-delivery blockers when armed. |
 | `quota` | Read live subscription allowance and the dispatch decision. |
 | `configure --context-root WORKSPACE [--project PATH]` | Load the reviewed project scope; leave it unarmed and retain a user pause. |
 | `probe` | Run real authentication, skills, application tests/browser checks, routed fresh reviews and recovery checks on a disposable named branch. Uses subscription quota. Disable and resume first. |
@@ -194,7 +194,7 @@ node .sandcastle/windows.mjs arm
 node .sandcastle/windows.mjs tick
 ```
 
-`resume` clears only the pause flag; it does not re-arm a job or clear a human/failure/crash gate. `arm` refuses those blocked states. Inspect and resolve the blocker before reconfiguring the same approved job. The existing #13 acceptance gate is not permission to rerun or automatically accept #13. `register` is a one-time installation command, not the normal restart command.
+`resume` clears only the pause flag; it does not re-arm a job or clear a human/failure/crash gate. `arm` refuses those blocked states. Inspect and resolve the blocker before reconfiguring the approved job. The owner authorised the independent #14/#15 scope after inspecting the #13 stop; #13 itself remains blocked and must not be rerun or automatically accepted. `register` is a one-time installation command, not the normal restart command.
 
 ## Stop and recovery behaviour
 
