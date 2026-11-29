@@ -52,7 +52,8 @@ function parseRole(name: string, contents: string): Role {
 export async function contextSnapshot(job: Job): Promise<ContextSnapshot> {
   await assertCurrentProject(job);
   const hash = createHash('sha256');
-  for (const name of ['project.mts', 'main.mts', 'quota.mts', 'sandbox.mts', 'runner.mts', 'state.mts', 'windows.mjs', 'schedule.ps1', 'Dockerfile', 'package-lock.json']) hash.update(await readFile(new URL(name, import.meta.url)));
+  const add = (label: string, contents: string | Uint8Array) => hash.update(JSON.stringify([label, createHash('sha256').update(contents).digest('hex')]));
+  for (const name of ['project.mts', 'main.mts', 'quota.mts', 'sandbox.mts', 'runner.mts', 'state.mts', 'windows.mjs', 'schedule.ps1', 'Dockerfile', 'package-lock.json']) add(`source:${name}`, await readFile(new URL(name, import.meta.url)));
   const instructions = await projectInstructions(job.configFile, job);
   const routing = await readContextFile(job.contextRoot, job.routingFile);
   const imageId = await host('docker', ['image', 'inspect', '--format', '{{.Id}}', job.dockerImage]);
@@ -61,11 +62,11 @@ export async function contextSnapshot(job: Job): Promise<ContextSnapshot> {
   for (const key of ['explorer', 'implementer', 'reviewer'] as const) {
     const item = job.roles[key];
     const contents = await readContextFile(job.contextRoot, item.file);
-    roles[key] = { name: item.name, contents, selected: parseRole(item.name, contents) }; hash.update(contents);
+    roles[key] = { name: item.name, contents, selected: parseRole(item.name, contents) }; add(`role:${key}`, contents);
   }
   await assertCurrentProject(job);
-  hash.update(await readFile(job.configFile)); hash.update(instructions); hash.update(routing); hash.update(imageId);
-  return { fingerprint: hash.update(JSON.stringify(job)).digest('hex'), imageId, roles, instructions, routing };
+  add('configuration', await readFile(job.configFile)); add('instructions', instructions); add('routing', routing); add('image', imageId); add('job', JSON.stringify(job));
+  return { fingerprint: hash.digest('hex'), imageId, roles, instructions, routing };
 }
 export async function fingerprint(job: Job) { return (await contextSnapshot(job)).fingerprint; }
 export function completionCommit(stdout: string, branch: string) {
@@ -121,6 +122,8 @@ async function checked(sandbox: Sandbox, directory: string, name: string, comman
 async function verifyCandidate(sandbox: Sandbox, directory: string, job: Job, commit: string, signal: AbortSignal, prefix: string) {
   const before = await checked(sandbox, directory, `${prefix}-commit-before`, 'git rev-parse HEAD');
   if (before.trim() !== commit) throw new Error('Candidate does not identify the actual revision.');
+  const dirtyBefore = await checked(sandbox, directory, `${prefix}-worktree-before`, 'git status --porcelain');
+  if (dirtyBefore.trim()) throw new Error('Candidate has uncommitted changes before verification.');
   for (const check of job.verification.checks) {
     signal.throwIfAborted();
     await checked(sandbox, directory, `${prefix}-check-${check.name}`, check.command, check.timeoutSeconds * 1000);

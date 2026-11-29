@@ -6,7 +6,7 @@ $node = (Get-Command node.exe).Source
 $record = $null
 if (Test-Path -LiteralPath $recordPath) {
     $record = Get-Content -LiteralPath $recordPath -Raw | ConvertFrom-Json
-    if ($record.version -ne 1 -or $record.taskName -notmatch '^[^\\/\x00-\x1f*?\[\]]{1,238}$' -or $record.projectId -notmatch '^[a-z0-9][a-z0-9-]{0,47}$' -or $record.repository -notmatch '^[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+$') { throw 'Invalid local scheduler identity; inspect the installed task before changing it.' }
+    if ($record.version -ne 1 -or $record.taskNamePrefix -notmatch '^[A-Za-z0-9][A-Za-z0-9_-]{0,63}$' -or $record.taskName -notmatch '^[^\\/\x00-\x1f*?\[\]]{1,238}$' -or $record.projectId -notmatch '^[a-z0-9][a-z0-9-]{0,47}$' -or $record.repository -notmatch '^[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+$') { throw 'Invalid local scheduler identity; inspect the installed task before changing it.' }
 }
 if ($Action -eq 'register') {
     if ($record) { throw 'A scheduler identity is already registered. Disable/remove it before replacing the project.' }
@@ -14,13 +14,13 @@ if ($Action -eq 'register') {
     if ($LASTEXITCODE -ne 0) { throw 'Real readiness must pass before registering the schedule.' }
     $project = & $node $wrapper project | ConvertFrom-Json
     if ($LASTEXITCODE -ne 0 -or $project.taskNamePrefix -notmatch '^[A-Za-z0-9][A-Za-z0-9_-]{0,63}$') { throw 'Cannot determine the approved project identity.' }
-    $record = [PSCustomObject]@{ version = 1; taskName = $project.taskNamePrefix + '-' + $env:USERNAME; projectId = $project.id; repository = $project.repository }
+    $record = [PSCustomObject]@{ version = 1; taskName = $project.taskNamePrefix + '-' + $env:USERNAME; projectId = $project.id; repository = $project.repository; taskNamePrefix = $project.taskNamePrefix }
 }
 if (!$record) {
     if ($Action -eq 'status') { Write-Output 'No timer registered by this installation.'; return }
     throw 'No local scheduler identity. Inspect/remove any legacy task before registering this version.'
 }
-$arguments = '"' + $wrapper + '" tick --expected-project-id "' + $record.projectId + '" --expected-repository "' + $record.repository + '"'
+$arguments = '"' + $wrapper + '" tick --expected-project-id "' + $record.projectId + '" --expected-repository "' + $record.repository + '" --expected-task-prefix "' + $record.taskNamePrefix + '"'
 $task = Get-ScheduledTask -TaskName $record.taskName -ErrorAction SilentlyContinue
 if ($task -and ($task.Actions.Execute -ne $node -or $task.Actions.Arguments -ne $arguments)) { throw 'An unrelated or legacy task uses this name. No task was changed.' }
 switch ($Action) {
@@ -40,7 +40,7 @@ switch ($Action) {
         & $node $wrapper check-ready
         if ($LASTEXITCODE -ne 0) { throw 'Readiness failed; schedule remains disabled.' }
         $state = & $node $wrapper status | ConvertFrom-Json
-        if ($LASTEXITCODE -ne 0 -or !$state.armed -or $state.paused -or $state.job.id -ne $record.projectId -or $state.job.repository -ne $record.repository) { throw 'Explicitly arm/resume the same approved project first.' }
+        if ($LASTEXITCODE -ne 0 -or !$state.armed -or $state.paused -or $state.job.id -ne $record.projectId -or $state.job.repository -ne $record.repository -or $state.job.taskNamePrefix -ne $record.taskNamePrefix) { throw 'Explicitly arm/resume the same approved project first.' }
         Enable-ScheduledTask -TaskName $record.taskName | Out-Null
     }
     'disable' {

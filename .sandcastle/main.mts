@@ -3,7 +3,7 @@ import { resolve, join } from 'node:path';
 import { parseArgs } from 'node:util';
 import { fileURLToPath } from 'node:url';
 import { assess, readQuota, type Snapshot } from './quota.mts';
-import { readState, updateState, workerLock } from './state.mts';
+import { readState, updateState, workerLock, type State } from './state.mts';
 import { loadProject, defaultProjectFile, assertCurrentProject } from './project.mts';
 
 const { values, positionals } = parseArgs({ allowPositionals: true, options: {
@@ -13,9 +13,16 @@ const { values, positionals } = parseArgs({ allowPositionals: true, options: {
   'spend-reserve': { type: 'boolean', default: false },
   project: { type: 'string' },
   'expected-project-id': { type: 'string' }, 'expected-repository': { type: 'string' },
+  'expected-task-prefix': { type: 'string' },
   spec: { type: 'string' }, base: { type: 'string' }, 'context-root': { type: 'string' },
 } });
 const directory = resolve(values['state-dir']!);
+class ScheduledIdentityError extends Error {}
+function assertScheduledIdentity(state: State, command: string) {
+  if (values['expected-project-id'] || values['expected-repository'] || values['expected-task-prefix']) {
+    if (command !== 'tick' || !values['expected-project-id'] || !values['expected-repository'] || !values['expected-task-prefix'] || state.job?.id !== values['expected-project-id'] || state.job?.repository !== values['expected-repository'] || state.job?.taskNamePrefix !== values['expected-task-prefix']) throw new ScheduledIdentityError('Scheduled project identity does not match the configured job; no dispatch occurred.');
+  }
+}
 async function ready(job: NonNullable<Awaited<ReturnType<typeof readState>>['job']>) {
   try {
     const receipt = JSON.parse(await readFile(join(directory, 'readiness.json'), 'utf8'));
@@ -32,9 +39,7 @@ async function main() {
   if (values['spend-reserve'] && command !== 'probe') throw new Error('--spend-reserve is only permitted for an explicitly authorised setup probe.');
   if (values.input && command !== 'quota') throw new Error('--input is only permitted for the read-only quota command.');
   const current = await readState(directory);
-  if (values['expected-project-id'] || values['expected-repository']) {
-    if (command !== 'tick' || !values['expected-project-id'] || !values['expected-repository'] || current.job?.id !== values['expected-project-id'] || current.job?.repository !== values['expected-repository']) throw new Error('Scheduled project identity does not match the configured job; no dispatch occurred.');
-  }
+  assertScheduledIdentity(current, command);
   switch (command) {
     case 'project': {
       if (current.job?.configFile && !values.project) { await assertCurrentProject(current.job); return current.job; }
@@ -131,12 +136,14 @@ async function main() {
       const release = await workerLock(directory);
       try {
         const locked = await readState(directory);
+        assertScheduledIdentity(locked, 'tick');
         if (locked.paused || !locked.armed) return { ran: false, reason: 'Stopped before dispatch.' };
         if (!locked.job) throw new Error('Missing approved scope.');
         const snapshot = await ready(locked.job);
         const { tick } = await import('./runner.mts');
         return await tick(directory, snapshot);
       } catch (error) {
+        if (error instanceof ScheduledIdentityError) throw error;
         await updateState(directory, state => ({ ...state, armed: false, phase: 'failed', reason: 'Preflight or controller failure requires inspection.', lastError: (error as Error).message }));
         throw error;
       } finally { await release(); }

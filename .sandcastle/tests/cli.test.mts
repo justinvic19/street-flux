@@ -177,7 +177,16 @@ test('a configured project is valid before an edit and rejects drift to another 
 test('a scheduled tick bound to another project is rejected without changing the current job', () => {
   const directory = mkdtempSync(join(tmpdir(), 'afk-scheduled-identity-'));
   const state = cli(directory, 'configure', '--context-root', directory);
-  const result = spawnSync(process.execPath, [main, 'tick', '--expected-project-id', 'another-project', '--expected-repository', 'example-owner/another-project', '--state-dir', directory], { encoding: 'utf8' });
+  const result = spawnSync(process.execPath, [main, 'tick', '--expected-project-id', 'another-project', '--expected-repository', 'example-owner/another-project', '--expected-task-prefix', 'Another-AFK', '--state-dir', directory], { encoding: 'utf8' });
+  assert.notEqual(result.status, 0);
+  assert.match(result.stderr, /Scheduled project identity does not match/);
+  assert.deepEqual(cli(directory, 'status'), state);
+});
+
+test('a timer with the previous task namespace cannot dispatch the same repository under a renamed profile', () => {
+  const directory = mkdtempSync(join(tmpdir(), 'afk-scheduled-prefix-'));
+  const state = cli(directory, 'configure', '--context-root', directory);
+  const result = spawnSync(process.execPath, [main, 'tick', '--expected-project-id', state.job.id, '--expected-repository', state.job.repository, '--expected-task-prefix', 'Previous-AFK', '--state-dir', directory], { encoding: 'utf8' });
   assert.notEqual(result.status, 0);
   assert.match(result.stderr, /Scheduled project identity does not match/);
   assert.deepEqual(cli(directory, 'status'), state);
