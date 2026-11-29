@@ -88,25 +88,27 @@ type VersionEvidence = Pick<AgendaObservations, 'agendaUrl' | 'meetingDate' | 's
 
 export function agendaCaptures(runs: DiscoveryRun[]) {
   const timeline = runs.flatMap(run => meetingResults(run).flatMap(result => {
-    if (result.state === 'failed' && !result.observations?.items.length) return [];
     const { url: agendaUrl, meetingDate } = result;
     const attempt = run.attempts.find(attempt => attempt.url === agendaUrl && attempt.snapshot);
     const retrievedAt = result.observations?.retrievedAt ?? attempt?.snapshot?.retrievedAt;
     const sourceHash = result.observations?.sourceHash ?? attempt?.snapshot?.sha256;
     if (!retrievedAt || !sourceHash) return [];
     const evidence: VersionEvidence = { agendaUrl, meetingDate, sourceHash };
-    return [{ finishedAt: run.finishedAt, result, evidence, retrievedAt, requestedAt: attempt?.requestedAt ?? run.startedAt, startedAt: run.startedAt }];
+    return [{
+      finishedAt: run.finishedAt, result, evidence, retrievedAt, requestedAt: attempt?.requestedAt ?? run.startedAt,
+      startedAt: run.startedAt, attribution: run.attribution, reuseBasis: run.reuseBasis,
+    }];
   })).sort((a, b) => compareCaptureTime(a, b) ||
     a.finishedAt.localeCompare(b.finishedAt) ||
     a.evidence.agendaUrl.localeCompare(b.evidence.agendaUrl) ||
     a.evidence.sourceHash.localeCompare(b.evidence.sourceHash));
 
   // An unchanged check still observed bytes. A concurrently saved revision can make that capture a transition.
-  const parsed = new Map<string, { observations: AgendaObservations; reason: string | null; unsupported: boolean }>();
+  const parsed = new Map<string, { observations: AgendaObservations | null; reason: string | null; unsupported: boolean }>();
   return timeline.flatMap(({ result, ...capture }) => {
     const { agendaUrl, meetingDate, sourceHash } = capture.evidence;
     const key = JSON.stringify([agendaUrl, meetingDate, sourceHash]);
-    if (result.observations) parsed.set(key, {
+    if (result.observations || result.state === 'failed') parsed.set(key, {
       observations: result.observations, reason: result.reason, unsupported: result.state === 'failed',
     });
     const proof = parsed.get(key);
@@ -152,6 +154,8 @@ const observation = z.object({
   }),
 });
 const reportBase = z.object({
+  attribution: z.string().min(1),
+  reuseBasis: z.string().min(1),
   fixture: z.literal(true).optional(),
   startedAt: z.iso.datetime(),
   finishedAt: z.iso.datetime(),

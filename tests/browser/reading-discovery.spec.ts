@@ -825,3 +825,26 @@ test('a saved listing identifies its bounded previous targets when selection was
   await expect(page.getByRole('link', { name: 'Incomplete agenda check for 4 November 2026' })).toHaveAttribute('href', agendaUrl);
   await expect(page.getByText('No fully successful check saved.')).toBeVisible();
 });
+
+test('a parser-level unsupported capture retains dated source evidence and attribution after recovery', async ({ page }) => {
+  const supported = await checkFixture(supportedAgenda);
+  const failed = await checkFixture('<main><h1>Synthetic unrecognised agenda structure</h1></main>');
+  expect(failed).toMatchObject({ state: 'failed', observations: null });
+  const captured = failed.attempts[1].snapshot!;
+  await page.goto('/');
+  await expect(page.getByText('Last successful check', { exact: false }).locator('time')).toHaveAttribute('datetime', supported.finishedAt);
+  await expect(page.getByText('3 application observations')).toBeVisible();
+
+  await checkFixture(revisedAgenda);
+  await page.reload();
+  await page.getByText('Earlier saved agenda accounting', { exact: true }).click();
+  const history = page.locator('details').filter({ has: page.locator('summary').filter({ hasText: 'Unsupported capture · Meeting 4 November 2026' }) }).last();
+  await expect(history.locator('summary time')).toHaveAttribute('datetime', captured.retrievedAt);
+  await history.locator('summary').click();
+  await expect(history.getByRole('link', { name: 'Council agenda for 4 November 2026' })).toHaveAttribute('href', agendaUrl);
+  await expect(history.getByText('Agenda item format or access is unrecognised', { exact: false })).toBeVisible();
+  await expect(history.getByText(captured.sha256, { exact: true })).toBeVisible();
+  await expect(history.getByText('Reading Borough Council, Planning Applications Committee', { exact: false })).toBeVisible();
+  await expect(history.getByText('Private local working basis for council-authored agenda text', { exact: false })).toBeVisible();
+  await expect(history.getByRole('link', { name: /Agenda item/ })).toHaveCount(0);
+});

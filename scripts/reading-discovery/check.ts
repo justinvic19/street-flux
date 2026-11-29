@@ -129,7 +129,7 @@ export async function checkReadingAgenda({
       const previous = agendaCaptures((await readSavedRuns(outputRoot)).completed.filter(run => Boolean(run.fixture) === fixture))
         .findLast(capture => meetingIdentity(capture.evidence.agendaUrl) === meeting &&
           compareCaptureTime(capture, { ...snapshot, startedAt }) <= 0);
-      if (previous && !previous.unsupported && sameAgendaVersion(previous.evidence, evidence)) {
+      if (previous?.observations && !previous.unsupported && sameAgendaVersion(previous.evidence, evidence)) {
         return { ...agenda, state: 'unchanged', reason: ['Agenda unchanged.', previous.reason].filter(Boolean).join(' '),
           observations: null,
           unsupportedItems: previous.observations.items.filter(item => item.disposition === 'unsupported').length,

@@ -1,13 +1,13 @@
 ﻿import { formatDate } from '../exploration';
 import { matchLabel, observationName } from '../exploration/agenda-observations';
-import type { AgendaObservation, AgendaObservations, AgendaObservationVersion, DiscoveryDisplay } from '../exploration/agenda-observations';
+import type { AgendaObservation, AgendaObservations, AgendaObservationVersion, DiscoveryDisplay, SavedAgendaCapture } from '../exploration/agenda-observations';
 
 const retrieval = (value: string) => `${formatDate(value.slice(0, 10))}, ${value.slice(11, 19)} UTC`;
 
 export function AgendaCheck({ discovery, observationCount, applicationCount }: { discovery: DiscoveryDisplay; observationCount: number; applicationCount: number }) {
   const { lastCheck, lastAttemptAt, lastSuccess, activity, overdue, agendas, incompleteChecks, interruptedHistory, unreadableReports, fixture } = discovery;
   const [latestAgenda, ...earlierAgendas] = agendas;
-  const latestProcessed = agendas.find(agenda => !agenda.unsupported);
+  const latestProcessed = agendas.find(agenda => !agenda.unsupported)?.observations;
   const stateLabel = { processed: 'Processed', unchanged: 'Unchanged', partial: 'Partial', failed: 'Failed', 'no-agenda': 'No advertised agenda' };
   const gaps = lastCheck?.state === 'failed' || lastCheck?.state === 'partial';
   return <section className="agenda-check" aria-labelledby="agenda-check-title">
@@ -85,11 +85,20 @@ export function AgendaCheck({ discovery, observationCount, applicationCount }: {
   </section>;
 }
 
-function AgendaAccounting({ agenda }: { agenda: AgendaObservations }) {
-  return <ul>{agenda.items.map(item => <li key={item.itemId}>
+function AgendaAccounting({ agenda }: { agenda: SavedAgendaCapture }) {
+  return <>
+    {agenda.unsupported && <>
+      <p>{agenda.reason}</p>
+      {!agenda.observations && <p>Item accounting unavailable for this capture.</p>}
+      <p>Captured content SHA-256 <code>{agenda.sourceHash}</code></p>
+      <p>Source attribution: {agenda.attribution}.</p>
+      <p>{agenda.reuseBasis}</p>
+    </>}
+    {agenda.observations && <ul>{agenda.observations.items.map(item => <li key={item.itemId}>
     <a href={item.itemUrl}>Agenda item {item.itemNumber || item.itemId}</a> · {item.heading ?? 'Unknown heading'}
     <p><strong>{item.disposition}</strong> · {item.reason}</p>
-  </li>)}</ul>;
+  </li>)}</ul>}
+  </>;
 }
 
 export function ObservationDetail({ versions, related, meetingLabels, onSelect, fixture }: {

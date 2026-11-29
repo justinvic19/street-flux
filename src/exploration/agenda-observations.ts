@@ -80,6 +80,18 @@ export interface AgendaObservations {
   items: AgendaItemResult[];
 }
 
+export interface SavedAgendaCapture {
+  agendaUrl: string;
+  meetingDate: string;
+  sourceHash: string;
+  retrievedAt: string;
+  attribution: string;
+  reuseBasis: string;
+  unsupported: boolean;
+  reason: string | null;
+  observations: AgendaObservations | null;
+}
+
 export interface AgendaSourceIdentity {
   url: string;
   meetingDate: string;
@@ -121,7 +133,7 @@ export interface DiscoveryDisplay {
   lastSuccess: { finishedAt: string; scope: DiscoveryScope } | null;
   activity: { checking: boolean; schedule: { nextCheckAt?: string } | null };
   overdue: boolean;
-  agendas: (AgendaObservations & { unsupported: boolean })[];
+  agendas: SavedAgendaCapture[];
   incompleteChecks: { startedAt: string; agenda: AgendaSourceIdentity | null }[];
   interruptedHistory: { startedAt: string; agenda: AgendaSourceIdentity | null; unprocessedHash: string | null }[];
   unreadableReports: number;

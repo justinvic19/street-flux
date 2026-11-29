@@ -4,12 +4,12 @@ import { explore, formatDate } from '../exploration';
 import type { Catalogue } from '../catalogue';
 import type { Entry } from '../exploration';
 import { agendaItemLabel, exploreAgendaHistory, matchLabel, observationName } from '../exploration/agenda-observations';
-import type { AgendaObservations, DiscoveryDisplay } from '../exploration/agenda-observations';
+import type { DiscoveryDisplay } from '../exploration/agenda-observations';
 import { AgendaCheck, ObservationDetail } from './AgendaEvidence';
 import type { MapConfig } from './MapView';
 
 const MapView = lazy(() => import('./MapView'));
-const noAgendas: AgendaObservations[] = [];
+const noAgendas: DiscoveryDisplay['agendas'] = [];
 
 class MapFailure extends Component<{ children: ReactNode }, { failed: boolean }> {
   state = { failed: false };
@@ -23,7 +23,7 @@ export function Explorer({ catalogue, locationId, asOfDate, mapConfig, discovery
   const select = useCallback((id: string) => setSelectedId(id), []);
   const selected = model.entries.find(e => e.id === selectedId);
   const agendas = discovery?.agendas ?? noAgendas;
-  const history = useMemo(() => exploreAgendaHistory(agendas), [agendas]);
+  const history = useMemo(() => exploreAgendaHistory(agendas.flatMap(capture => capture.observations ? [capture.observations] : [])), [agendas]);
   const { observations, meetingLabels, itemLabels } = history;
   const fixtureLabel = discovery?.fixture ? 'Synthetic fixture observation' : undefined;
   const selectedVersions = selectedId ? history.versions.get(selectedId) : undefined;

@@ -48,15 +48,18 @@ async function readDisplay(directory: string, fixtureMode: boolean): Promise<Dis
     .reduce<string | null>((last, time) => time && (!last || time > last) ? time : last, null);
   const overdue = Boolean(lastSuccess && Date.now() - Date.parse(lastSuccess.finishedAt) > (schedule?.cadenceMs ?? defaultCadenceMs));
   const agendas: DiscoveryDisplay['agendas'] = [];
-  const previousByMeeting = new Map<string, AgendaObservations>();
-  // Older reports stored unchanged captures as processed. Keep transitions, including returns to older content.
+  const previousByMeeting = new Map<string, DiscoveryDisplay['agendas'][number]>();
+  // Keep transitions, including returns to earlier content and changes in whether it could be processed.
   const captures = agendaCaptures(checks);
-  for (const { observations, retrievedAt, unsupported } of captures) {
-    const meeting = meetingIdentity(observations.agendaUrl);
+  for (const { evidence, observations, retrievedAt, unsupported, reason, attribution, reuseBasis } of captures) {
+    const meeting = meetingIdentity(evidence.agendaUrl);
     const previous = previousByMeeting.get(meeting);
-    if (previous && sameAgendaVersion(previous, observations)) continue;
-    previousByMeeting.set(meeting, observations);
-    agendas.push({ ...displayCapture(observations, retrievedAt), unsupported });
+    if (previous && sameAgendaVersion(previous, evidence) && previous.unsupported === unsupported &&
+        Boolean(previous.observations) === Boolean(observations)) continue;
+    const capture = { ...evidence, retrievedAt, unsupported, reason, attribution, reuseBasis,
+      observations: observations ? displayCapture(observations, retrievedAt) : null };
+    previousByMeeting.set(meeting, capture);
+    agendas.push(capture);
   }
   const incompleteChecks: DiscoveryDisplay['incompleteChecks'] = [];
   const interruptedHistory: DiscoveryDisplay['interruptedHistory'] = [];
