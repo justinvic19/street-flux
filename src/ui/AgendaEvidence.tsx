@@ -5,7 +5,7 @@ import type { AgendaObservation, AgendaObservations, AgendaObservationVersion, D
 const retrieval = (value: string) => `${formatDate(value.slice(0, 10))}, ${value.slice(11, 19)} UTC`;
 
 export function AgendaCheck({ discovery, observationCount, applicationCount }: { discovery: DiscoveryDisplay; observationCount: number; applicationCount: number }) {
-  const { lastCheck, lastAttemptAt, lastSuccess, activity, overdue, agendas, incompleteChecks, unreadableReports, fixture } = discovery;
+  const { lastCheck, lastAttemptAt, lastSuccess, activity, overdue, agendas, incompleteChecks, interruptedHistory, unreadableReports, fixture } = discovery;
   const [latestAgenda, ...earlierAgendas] = agendas;
   const stateLabel = { processed: 'Processed', unchanged: 'Unchanged', partial: 'Partial', failed: 'Failed', 'no-agenda': 'No advertised agenda' };
   const gaps = lastCheck?.state === 'failed' || lastCheck?.state === 'partial';
@@ -54,6 +54,15 @@ export function AgendaCheck({ discovery, observationCount, applicationCount }: {
         {' · Started '}<time dateTime={startedAt}>{retrieval(startedAt)}</time>
       </li>)}</ul>
     </>}
+    {interruptedHistory.length > 0 && <details>
+      <summary>Earlier interrupted checks</summary>
+      <ul>{interruptedHistory.map(({ startedAt, agenda, unprocessedHash }) => <li key={`${startedAt}:${agenda?.url}`}>
+        {agenda ? <a href={agenda.url}>{unprocessedHash ? 'Unprocessed captured agenda for' : 'Interrupted agenda check for'} {formatDate(agenda.meetingDate)}</a>
+          : 'Check ended before the agenda selection was saved.'}
+        {' · Started '}<time dateTime={startedAt}>{retrieval(startedAt)}</time>
+        {unprocessedHash && <p>Captured content SHA-256 <code>{unprocessedHash}</code></p>}
+      </li>)}</ul>
+    </details>}
     {unreadableReports > 0 && <p>{unreadableReports} saved check {unreadableReports === 1 ? 'report' : 'reports'} could not be read. Saved history may be incomplete.</p>}
     {latestAgenda && <>
       <p><strong>{observationCount} application {observationCount === 1 ? 'observation' : 'observations'}</strong> · {applicationCount} unique referenced {applicationCount === 1 ? 'application' : 'applications'} · Last processed meeting {formatDate(latestAgenda.meetingDate)} · <a href={latestAgenda.agendaUrl}>Council agenda</a></p>

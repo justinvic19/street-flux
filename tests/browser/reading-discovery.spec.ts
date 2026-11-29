@@ -356,12 +356,13 @@ const childCheck = `
     };
     syncBuiltinESMExports();
   }
-  if (fixture.pause === 'agenda') {
+  if (fixture.pause === 'agenda' || fixture.pause === 'listing') {
     const write = fs.writeFile;
     fs.writeFile = async (path, ...args) => {
       await write(path, ...args);
-      if (!/agenda-[a-f0-9]+[.]html$/.test(path)) return;
-      process.send('agenda retrieved');
+      const captured = /([a-z]+)-[a-f0-9]+[.]html$/.exec(path)?.[1];
+      if (captured !== fixture.pause) return;
+      process.send(captured + ' retrieved');
       await once(process, 'message');
     };
     syncBuiltinESMExports();
@@ -378,7 +379,7 @@ const childCheck = `
   process.disconnect();
 `;
 
-async function startCheckProcess(html: string, pause?: 'commit' | 'agenda', { date = '2026-11-28', sources = {} } = {}) {
+async function startCheckProcess(html: string, pause?: 'commit' | 'agenda' | 'listing', { date = '2026-11-28', sources = {} } = {}) {
   const path = resolve('tests/fixtures/reading-discovery/references.osm.pbf');
   const child = spawn(process.execPath, ['--input-type=module', '--eval', childCheck], { stdio: ['ignore', 'inherit', 'inherit', 'ipc'] });
   const exited = once(child, 'exit');
@@ -630,4 +631,29 @@ test('an omitted in-scope agenda is a coverage gap even if its first check was i
   await page.getByText('Latest check coverage', { exact: true }).click();
   await expect(page.getByText('This in-scope agenda is no longer advertised in the listing.', { exact: false })).toBeVisible();
   await expect(page.getByText('No fully successful check saved.')).toBeVisible();
+});
+
+test('recovery clears current interruption warnings while preserving unfinished check history', async ({ page }) => {
+  for (const source of ['listing', 'agenda'] as const) {
+    const interrupted = await startCheckProcess(revisedAgenda, source);
+    try {
+      expect(await interrupted.result).toBe(source + ' retrieved');
+    } finally {
+      interrupted.child.kill('SIGKILL');
+      await interrupted.exited;
+    }
+  }
+
+  await page.goto('/');
+  await expect(page.getByText('Saved coverage may be stale or incomplete.')).toBeVisible();
+  const revisedUrl = agendaUrl.replace('Ver=4', 'Ver=5');
+  const recovered = await checkFixture(supportedAgenda, { url: revisedUrl, meetings: listing.replace('7501&amp;Ver=4', '7501&amp;Ver=5') });
+  expect(recovered.state).toBe('processed');
+
+  await page.reload();
+  await expect(page.getByText('Last successful check', { exact: false }).locator('time')).toHaveAttribute('datetime', recovered.finishedAt);
+  await expect(page.getByText('Saved coverage may be stale or incomplete.')).toHaveCount(0);
+  await page.getByText('Earlier interrupted checks', { exact: true }).click();
+  await expect(page.getByText('Check ended before the agenda selection was saved.', { exact: false })).toBeVisible();
+  await expect(page.getByRole('link', { name: 'Unprocessed captured agenda for 4 November 2026' })).toHaveAttribute('href', agendaUrl);
 });

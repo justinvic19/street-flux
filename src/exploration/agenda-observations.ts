@@ -123,6 +123,7 @@ export interface DiscoveryDisplay {
   overdue: boolean;
   agendas: AgendaObservations[];
   incompleteChecks: { startedAt: string; agenda: AgendaSourceIdentity | null }[];
+  interruptedHistory: { startedAt: string; agenda: AgendaSourceIdentity | null; unprocessedHash: string | null }[];
   unreadableReports: number;
   fixture?: true;
 }

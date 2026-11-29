@@ -45,22 +45,34 @@ async function readDisplay(directory: string, allowFixtures: boolean): Promise<D
   const agendas: AgendaObservations[] = [];
   const previousByMeeting = new Map<string, AgendaObservations>();
   // Older reports stored unchanged captures as processed. Keep transitions, including returns to older content.
-  for (const { observations, retrievedAt } of agendaCaptures(checks)) {
+  const captures = agendaCaptures(checks);
+  for (const { observations, retrievedAt } of captures) {
     const meeting = meetingIdentity(observations.agendaUrl);
     const previous = previousByMeeting.get(meeting);
     if (previous && sameAgendaVersion(previous, observations)) continue;
     previousByMeeting.set(meeting, observations);
     agendas.push(displayCapture(observations, retrievedAt));
   }
-  const incompleteChecks = pending.filter(run => run.fixture === fixture && (!checking || run.startedAt < checking.startedAt) && !checks.some(check =>
-    run.agenda && check.startedAt > run.startedAt &&
-    meetingResults(check).some(result => result.url === run.agenda?.url && result.meetingDate === run.agenda.meetingDate &&
-      (result.state === 'processed' || result.state === 'unchanged') && result.unsupportedItems === 0) &&
-    (!run.agendaHash || check.attempts.some(attempt => attempt.url === run.agenda?.url && attempt.snapshot?.sha256 === run.agendaHash)),
-  )).map(({ startedAt, agenda }) => ({ startedAt, agenda }));
+  const incompleteChecks: DiscoveryDisplay['incompleteChecks'] = [];
+  const interruptedHistory: DiscoveryDisplay['interruptedHistory'] = [];
+  for (const { fixture: runFixture, startedAt, agenda, agendaHash } of pending) {
+    if (runFixture !== fixture || (checking && startedAt >= checking.startedAt)) continue;
+    const recovered = agenda ? checks.some(check => check.startedAt > startedAt &&
+      meetingResults(check).some(result => meetingIdentity(result.url) === meetingIdentity(agenda.url) &&
+        (result.state === 'processed' || result.state === 'unchanged') && result.unsupportedItems === 0)) :
+      Boolean(success && success.startedAt > startedAt);
+    if (!recovered) {
+      incompleteChecks.push({ startedAt, agenda });
+      continue;
+    }
+    const unprocessedHash = agenda && agendaHash && !captures.some(({ evidence }) => sameAgendaVersion(evidence, {
+      agendaUrl: agenda.url, meetingDate: agenda.meetingDate, sourceHash: agendaHash,
+    })) ? agendaHash : null;
+    interruptedHistory.push({ startedAt, agenda, unprocessedHash });
+  }
   const unreadableReports = unreadable.filter(run => run.fixture === fixture).length;
   return { lastCheck, lastAttemptAt, lastSuccess, activity: { checking: Boolean(checking), schedule }, overdue,
-    agendas: agendas.reverse(), incompleteChecks, unreadableReports, fixture };
+    agendas: agendas.reverse(), incompleteChecks, interruptedHistory, unreadableReports, fixture };
 }
 
 export function localDiscoveryDisplay(directory: string, allowFixtures: boolean): Plugin {
