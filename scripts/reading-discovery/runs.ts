@@ -4,7 +4,7 @@ import { resolve } from 'node:path';
 import { z } from 'zod';
 import { coordinateSchema, shapeSchema } from '../../src/catalogue/index.ts';
 import type { AgendaObservations, AgendaSourceIdentity, DiscoveryCheckState, DiscoveryScope, MeetingCheck } from '../../src/exploration/agenda-observations.ts';
-import { osmReferenceCrs, osmReferenceTransformation } from './osm.ts';
+import { osmReferenceCrs, osmReferenceTransformation, referenceWithinReadingPilot } from './osm.ts';
 import { listedAgendas, listingUrl } from './reading-v2.ts';
 
 export const discoveryDirectory = '.local/reading-discovery';
@@ -157,7 +157,7 @@ export function validSavedReference(feature: unknown) {
   if (geometry.type === 'Polygon' && nodeIds[0] !== nodeIds.at(-1)) return false;
   const positions = geometry.type === 'Point' ? [geometry.coordinates] :
     geometry.type === 'Polygon' ? geometry.coordinates[0] : geometry.coordinates;
-  return positions.length === nodes.length && nodes.length === nodeIds.length &&
+  return referenceWithinReadingPilot(positions) && positions.length === nodes.length && nodes.length === nodeIds.length &&
     nodes.every((node, index) => node.id === nodeIds[index] &&
       node.coordinates[0] === positions[index][0] && node.coordinates[1] === positions[index][1]);
 }

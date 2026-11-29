@@ -21,7 +21,6 @@ const osmSource = {
   attribution: '© OpenStreetMap contributors, Berkshire extract by Geofabrik',
   licence: 'https://opendatacommons.org/licenses/odbl/1-0/',
 };
-const pilotBounds: [number, number, number, number] = [-1.07, 51.4, -0.89, 51.5];
 const lookbackDays = 90;
 const timeoutMs = 15_000;
 const transientStatuses = new Set([500, 502, 503, 504]);
@@ -146,7 +145,7 @@ export async function checkReadingAgenda({
       if (records.length) {
         try {
           if (sha256(await readFile(osm.path)) !== osm.sha256) throw new Error('Frozen reference SHA-256 mismatch');
-          dataDate = await matchReferences(records, osm.path, pilotBounds);
+          dataDate = await matchReferences(records, osm.path);
         } catch (error) {
           notes.push('Reference geography unavailable: ' + message(error) + '. Agenda observations are still available.');
           for (const record of records) {

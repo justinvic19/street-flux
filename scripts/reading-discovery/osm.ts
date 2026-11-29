@@ -5,6 +5,12 @@ import type { AgendaObservation, NodeProvenance } from '../../src/exploration/ag
 
 export const osmReferenceCrs = 'EPSG:4326; longitude, latitude';
 export const osmReferenceTransformation = 'PBF coordinate decoding only; complete object, no clipping, buffer or inferred width';
+const readingPilotBounds = [-1.07, 51.4, -0.89, 51.5] as const;
+
+export function referenceWithinReadingPilot(positions: readonly [number, number][]) {
+  const [west, south, east, north] = readingPilotBounds;
+  return positions.every(([longitude, latitude]) => longitude >= west && longitude <= east && latitude >= south && latitude <= north);
+}
 
 interface OsmObject { type?: string; id: number; tags?: Record<string, string>; refs?: number[]; lon: number; lat: number; info?: { version?: number; timestamp?: number }; osmosis_replication_timestamp?: number }
 const normalized = (s: string) => s.toLowerCase().replace(/['’]/g,'').replace(/[^a-z0-9]+/g, ' ').trim();
@@ -27,7 +33,7 @@ function correspondence(record: AgendaObservation, o: OsmObject): string | null 
   return null;
 }
 
-export async function matchReferences(records: AgendaObservation[], osmPath: string, pilotBounds: [number, number, number, number]): Promise<string | null> {
+export async function matchReferences(records: AgendaObservation[], osmPath: string): Promise<string | null> {
   const objects: OsmObject[] = [];
   let dataDate: string | null = null;
   for await (const raw of createOSMStream(osmPath, { withInfo: true })) {
@@ -42,7 +48,6 @@ export async function matchReferences(records: AgendaObservation[], osmPath: str
     const o = raw as OsmObject;
     if (o.type === 'node' && refs.has(o.id)) nodes.set(o.id, { id: o.id, ...provenance(o), coordinates: [o.lon, o.lat] });
   }
-  const [west,south,east,north] = pilotBounds;
   for (const record of records) {
     // Bounded Reading agenda policy: ADJ is a neighbouring-authority consultation, not evidence for a same-name pilot street.
     if(record.applicationType==='ADJ'){
@@ -61,8 +66,9 @@ export async function matchReferences(records: AgendaObservation[], osmPath: str
       if (resolved.some(n=>!n) || !resolved.length) { reject('Incomplete node references'); continue; }
       const complete = resolved as NodeProvenance[];
       if (complete.some(n=>!n.coordinates.every(Number.isFinite)||Math.abs(n.coordinates[0])>180||Math.abs(n.coordinates[1])>90)) { reject('Invalid WGS84 coordinates'); continue; }
-      if (!complete.every(n=>n.coordinates[0]>=west&&n.coordinates[0]<=east&&n.coordinates[1]>=south&&n.coordinates[1]<=north)) { reject('Outside pilot bounds; complete geometry retained only within pilot, not clipped'); continue; }
-      const coordinates = complete.map(n=>n.coordinates), tags=object.tags!;
+      const coordinates = complete.map(n => n.coordinates);
+      if (!referenceWithinReadingPilot(coordinates)) { reject('Outside pilot bounds; complete geometry retained only within pilot, not clipped'); continue; }
+      const tags = object.tags!;
       const role=tags.highway?'existing street reference':tags.building?'existing building reference':'existing named-place reference';
       let geometry: LineString|Polygon|Point;
       if (object.type==='node') geometry={type:'Point',coordinates:coordinates[0]};

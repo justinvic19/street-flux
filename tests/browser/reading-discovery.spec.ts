@@ -881,3 +881,25 @@ test('saved shapes with swapped coordinates or missing source nodes stay availab
   }
   await expect(page.getByRole('button', { name: 'Select Friar Street enhancements on map' })).toBeVisible();
 });
+
+test('matching saved shapes and nodes outside the pilot are available only through the agenda list', async ({ page }) => {
+  const result = await checkFixture(supportedAgenda);
+  const reportPath = resolve(result.directory, 'run.json');
+  const report = JSON.parse(await readFile(reportPath, 'utf8'));
+  const [first] = report.results[0].observations.records;
+  const polygon = first.match.features.find((feature: { geometry: { type: string } }) => feature.geometry.type === 'Polygon');
+  expect(polygon).toBeDefined();
+  const swap = ([lon, lat]: [number, number]) => [lat, lon];
+  polygon.geometry.coordinates = polygon.geometry.coordinates.map((ring: [number, number][]) => ring.map(swap));
+  for (const node of polygon.properties.nodes) node.coordinates = swap(node.coordinates);
+  await writeFile(reportPath, JSON.stringify(report));
+
+  await page.goto('/');
+  const list = page.getByRole('region', { name: 'Choose a change' });
+  await list.getByRole('button', { name: 'PL/26/0041 · Twin Hall' }).click();
+  const detail = page.getByRole('region', { name: 'Selected change' });
+  await expect(detail.getByText('Saved reference geometry did not pass validation.', { exact: false })).toBeVisible();
+  await expect(detail.getByRole('link', { name: 'Agenda item 17.' })).toHaveAttribute('href', agendaUrl + '#AI17');
+  await expect(page.getByRole('button', { name: 'Select PL/26/0041 · Twin Hall on map' })).toHaveCount(0);
+  await expect(page.getByRole('button', { name: 'Select PL/26/0042 · Twin Hall on map' }).first()).toBeVisible();
+});
