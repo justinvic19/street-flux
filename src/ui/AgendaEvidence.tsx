@@ -5,16 +5,48 @@ import type { AgendaObservation, AgendaObservations, AgendaObservationVersion, D
 const retrieval = (value: string) => `${formatDate(value.slice(0, 10))}, ${value.slice(11, 19)} UTC`;
 
 export function AgendaCheck({ discovery, observationCount, applicationCount }: { discovery: DiscoveryDisplay; observationCount: number; applicationCount: number }) {
-  const { lastCheck, agendas, incompleteChecks, unreadableReports, fixture } = discovery;
+  const { lastCheck, lastAttemptAt, lastSuccess, activity, overdue, agendas, incompleteChecks, unreadableReports, fixture } = discovery;
   const [latestAgenda, ...earlierAgendas] = agendas;
+  const stateLabel = { processed: 'Processed', unchanged: 'Unchanged', partial: 'Partial', failed: 'Failed', 'no-agenda': 'No advertised agenda' };
+  const gaps = lastCheck?.state === 'failed' || lastCheck?.state === 'partial';
   return <section className="agenda-check" aria-labelledby="agenda-check-title">
     <h2 id="agenda-check-title">Reading committee agenda discovery</h2>
-    <p>One advertised Planning Applications Committee agenda per check, from meeting dates in the preceding 90 days including the check date. Coverage is limited to saved checks. An unmarked place may still have a proposal.</p>
+    <p>Coverage is limited to Reading Planning Applications Committee agendas and saved checks. An unmarked place may still have a proposal.</p>
     {fixture && <p><strong>Synthetic fixtures.</strong> This is a test of discovery behaviour using fictional applications.</p>}
+    <p>{activity.checking ? 'Discovery check in progress.' : 'No discovery check running.'}{' '}
+      {activity.schedule ? <>Local schedule running.{activity.schedule.nextCheckAt &&
+        <> Next automatic check around <time dateTime={activity.schedule.nextCheckAt}>{retrieval(activity.schedule.nextCheckAt)}</time>.</>}</>
+        : 'Local schedule stopped.'}
+    </p>
     {lastCheck ? <>
-      <p>Last checked <time dateTime={lastCheck.finishedAt}>{retrieval(lastCheck.finishedAt)}</time>. {lastCheck.state === 'failed' ? 'Check failed. ' : ''}{lastCheck.reason}</p>
-      {(lastCheck.state === 'failed' || lastCheck.state === 'no-agenda') && latestAgenda && <p>Showing observations from an earlier successful check.</p>}
+      <p>Last finished check <time dateTime={lastCheck.finishedAt}>{retrieval(lastCheck.finishedAt)}</time>.{' '}
+        {lastCheck.state === 'failed' ? 'Check failed. ' : lastCheck.state === 'partial' ? 'Check partial. ' : ''}{lastCheck.reason}</p>
+      {(lastCheck.state === 'failed' || lastCheck.state === 'no-agenda') && latestAgenda && <p>Showing observations saved by an earlier check.</p>}
     </> : <p>No saved committee check yet.</p>}
+    {lastAttemptAt && <p>Last attempt started <time dateTime={lastAttemptAt}>{retrieval(lastAttemptAt)}</time>.</p>}
+    {lastSuccess ? <p>Last successful check <time dateTime={lastSuccess.finishedAt}>{retrieval(lastSuccess.finishedAt)}</time>.
+      {' '}It covered meetings from {formatDate(lastSuccess.scope.from)} through {formatDate(lastSuccess.scope.through)}, with a limit of {lastSuccess.scope.agendaLimit}.</p>
+      : <p>No fully successful check saved.</p>}
+    {(gaps || overdue || incompleteChecks.length > 0 || unreadableReports > 0) && <p><strong>Saved coverage may be stale or incomplete.</strong>{' '}
+      {gaps && 'The last finished check had gaps. '}
+      {overdue && 'A fully successful check is overdue. '}
+      {incompleteChecks.length > 0 && 'An earlier attempt has no complete report. '}
+      {unreadableReports > 0 && 'Some saved reports could not be read.'}
+    </p>}
+    {lastCheck && <details>
+      <summary>Latest check coverage</summary>
+      <p><a href={lastCheck.scope.listingUrl}>Committee meeting listing</a> · {formatDate(lastCheck.scope.from)} through {formatDate(lastCheck.scope.through)}.
+        {' '}At most {lastCheck.scope.agendaLimit} agendas. {lastCheck.requests} requests, including {lastCheck.retries} retries.</p>
+      {lastCheck.excludedMeetings !== undefined && <p>Excluded listing entries (outside these dates, cancelled or without an advertised agenda) · {lastCheck.excludedMeetings}</p>}
+      {lastCheck.meetings.length > 0 && <ul>{lastCheck.meetings.map(meeting => <li key={meeting.url}>
+        <a href={meeting.url}>Meeting {formatDate(meeting.meetingDate)}</a> · {stateLabel[meeting.state]}.{' '}
+        {meeting.reason} {(meeting.state !== 'failed' || meeting.unsupportedItems > 0) &&
+          <>Excluded items {meeting.excludedItems}. Unsupported items {meeting.unsupportedItems}.</>}
+      </li>)}</ul>}
+      {lastCheck.skipped.length > 0 && <ul>{lastCheck.skipped.map(meeting => <li key={meeting.url}>
+        <a href={meeting.url}>Meeting {formatDate(meeting.meetingDate)}</a> · Skipped. {meeting.reason}
+      </li>)}</ul>}
+    </details>}
     {incompleteChecks.length > 0 && <>
       <p>{lastCheck && incompleteChecks[0].startedAt > lastCheck.finishedAt ? 'A newer check' : 'An incomplete check'} has no saved result yet.</p>
       <ul>{incompleteChecks.map(({ startedAt, agenda }) => <li key={`${startedAt}:${agenda?.url}`}>

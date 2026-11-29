@@ -7,6 +7,7 @@ import { createHash } from 'node:crypto';
 import { readFile, rm, writeFile } from 'node:fs/promises';
 import { resolve } from 'node:path';
 import { checkReadingAgenda } from '../../scripts/reading-discovery/check.ts';
+import { runReadingDiscovery } from '../../scripts/reading-discovery/schedule.ts';
 
 // Synthetic ModernGov examples. The expected applications and dates come from these authored facts.
 const listingUrl = 'https://democracy.reading.gov.uk/ieListMeetings.aspx?CommitteeId=143';
@@ -14,7 +15,7 @@ const agendaUrl = 'https://democracy.reading.gov.uk/ieListDocuments.aspx?CId=143
 const listing = `<ul class="mgNonBulletTableList">
   <li><a class="mgMeetingTableLnk" href="ieListDocuments.aspx?CId=143&amp;MId=7502&amp;Ver=4">2 Dec 2026&nbsp;6.30 pm</a> - Agenda</li>
   <li><a class="mgMeetingTableLnk" href="ieListDocuments.aspx?CId=143&amp;MId=7501&amp;Ver=4">4 Nov 2026&nbsp;6.30 pm</a> - Agenda, Draft Minutes</li>
-  <li><a class="mgMeetingTableLnk" href="ieListDocuments.aspx?CId=143&amp;MId=7500&amp;Ver=4">7 Oct 2026&nbsp;6.30 pm</a> - Agenda</li>
+  <li><a class="mgMeetingTableLnk" href="ieListDocuments.aspx?CId=143&amp;MId=7500&amp;Ver=4">7 Jul 2026&nbsp;6.30 pm</a> - Agenda</li>
 </ul>`;
 const agenda = `<meta name="DC.date" content="2026-11-04"><table class="mgAgendaItems">
   <tr><td class="mgItemNumberCell"><a name="AI17"></a>17.</td><td>
@@ -27,6 +28,8 @@ const agenda = `<meta name="DC.date" content="2026-11-04"><table class="mgAgenda
   <tr><td class="mgItemNumberCell"><a name="AI19"></a>19.</td><td><p class="mgAiTitleTxt">Declarations of Interest</p></td></tr>
   <tr><td class="mgItemNumberCell"><a name="AI20"></a>20.</td><td><p class="mgAiTitleTxt">Unfamiliar item structure</p></td></tr>
 </table>`;
+
+const supportedAgenda = agenda.replace(/<tr><td class="mgItemNumberCell"><a name="AI20".*?<\/tr>/, '');
 
 test.afterEach(async () => {
   const directory = process.env.STREETFLUX_DISCOVERY_DIR;
@@ -102,7 +105,7 @@ test('check-now finds the agenda and shows its observations with the same eviden
   await page.reload();
   await page.addStyleTag({ content: ':root { font-size: 200%; }' });
   await expect(page.getByText('Check failed. Agenda unavailable: HTTP 403', { exact: false })).toBeVisible();
-  await expect(page.getByText('Showing observations from an earlier successful check.')).toBeVisible();
+  await expect(page.getByText('Showing observations saved by an earlier check.')).toBeVisible();
   await expect(page.getByText(/Map unavailable\. All changes/)).toBeVisible();
   await list.getByRole('button', { name: 'PL/26/0043 · Felling of an Oak at Unknown House' }).click();
   await expect(detail.getByRole('link', { name: 'Agenda item 18.' })).toBeVisible();
@@ -123,8 +126,8 @@ test('an agenda with only unsupported items reports an inconclusive check', asyn
 });
 
 test('an unchanged agenda has a successful check with its own timing and retains the original observations', async ({ page }) => {
-  const first = await checkFixture(agenda);
-  const repeat = await checkFixture(agenda);
+  const first = await checkFixture(supportedAgenda);
+  const repeat = await checkFixture(supportedAgenda);
 
   expect(first.state).toBe('processed');
   expect(repeat.state).toBe('unchanged');
@@ -132,7 +135,7 @@ test('an unchanged agenda has a successful check with its own timing and retains
   expect(repeat.observations).toBeNull();
   await page.goto('/');
   await expect(page.getByText('Synthetic fixtures', { exact: false })).toBeVisible();
-  await expect(page.getByText('Agenda unchanged.', { exact: false })).toBeVisible();
+  await expect(page.getByText('Agenda unchanged.', { exact: false }).filter({ visible: true })).toBeVisible();
   await expect(page.getByText('3 application observations')).toBeVisible();
   await expect(page.locator('.agenda-check time').first()).toHaveAttribute('datetime', repeat.finishedAt);
   await page.getByRole('region', { name: 'Choose a change' }).getByRole('button', { name: 'PL/26/0041 · Twin Hall' }).click();
@@ -146,7 +149,7 @@ test('unreadable saved reports leave usable evidence visible and future checks c
   const unknown = await checkFixture(agenda);
   const incomplete = await checkFixture(revisedAgenda);
   await writeFile(resolve(corrupt.directory, 'run.json'), '{"version":');
-  await writeFile(resolve(unknown.directory, 'run.json'), JSON.stringify({ ...unknown, version: 2 }));
+  await writeFile(resolve(unknown.directory, 'run.json'), JSON.stringify({ ...unknown, version: 99 }));
   await writeFile(resolve(incomplete.directory, 'run.json'), JSON.stringify(incomplete, (key, value) => key === 'conflicts' ? undefined : value));
 
   await page.goto('/');
@@ -227,7 +230,7 @@ test('a return to earlier agenda wording retains the new retrieval and both earl
   const original = await checkFixture(agenda);
   const revision = await checkFixture(revisedAgenda);
   const reverted = await checkFixture(agenda);
-  expect(reverted.state).toBe('processed');
+  expect(reverted.state).toBe('partial');
 
   await page.goto('/');
   await page.getByRole('region', { name: 'Choose a change' }).getByRole('button', { name: 'PL/26/0041 · Twin Hall' }).click();
@@ -245,6 +248,7 @@ test('a return to earlier agenda wording retains the new retrieval and both earl
   await expect(earlier.last().locator('time').last()).toHaveAttribute('datetime', original.attempts[1].snapshot!.retrievedAt);
 });
 
+const decemberListing = '<li><a class="mgMeetingTableLnk" href="ieListDocuments.aspx?CId=143&amp;MId=7502&amp;Ver=4">2 Dec 2026 6.30 pm</a> - Agenda</li>';
 const laterAgendaUrl = 'https://democracy.reading.gov.uk/ieListDocuments.aspx?CId=143&MId=7502&Ver=4';
 const laterAgenda = `<meta name="DC.date.issued" content="2026-11-27"><table class="mgAgendaItems">
   <tr><td class="mgItemNumberCell"><a name="AI21"></a>21.</td><td>
@@ -257,8 +261,8 @@ const laterAgenda = `<meta name="DC.date.issued" content="2026-11-27"><table cla
 
 test('a later meeting has a separate observation and the full reference year separates applications', async ({ page }) => {
   await checkFixture(agenda);
-  const later = await checkFixture(laterAgenda, { date: '2026-12-02', url: laterAgendaUrl });
-  expect(later.state).toBe('processed');
+  const later = await checkFixture(laterAgenda, { date: '2026-12-02', url: laterAgendaUrl, meetings: decemberListing });
+  expect(later).toMatchObject({ state: 'partial', results: [{ state: 'processed' }], skipped: [{ url: agendaUrl }] });
   expect(later.agenda).toEqual({ url: laterAgendaUrl, meetingDate: '2026-12-02' });
 
   await page.goto('/');
@@ -283,12 +287,12 @@ test('a later meeting has a separate observation and the full reference year sep
 
 test('the council meeting identity separates same-day observations and survives a source link version change', async ({ page }) => {
   const first = await checkFixture(agenda);
-  const legacy = JSON.stringify(first).replaceAll(/reading\.gov\.uk:(PL\/\d{2}\/\d{4}):[^":]+:(AI\d+)/g, 'reading.gov.uk:$1:2026-11-04:$2');
+  const legacy = JSON.stringify({ ...first, version: 1, state: 'processed', results: undefined }).replaceAll(/reading\.gov\.uk:(PL\/\d{2}\/\d{4}):[^":]+:(AI\d+)/g, 'reading.gov.uk:$1:2026-11-04:$2');
   await writeFile(resolve(first.directory, 'run.json'), legacy);
 
   const otherUrl = 'https://democracy.reading.gov.uk/ieListDocuments.aspx?CId=143&MId=7601&Ver=4';
   const otherListing = '<li><a class="mgMeetingTableLnk" href="ieListDocuments.aspx?CId=143&amp;MId=7601&amp;Ver=4">4 Nov 2026 6.30 pm</a> - Agenda</li>';
-  expect((await checkFixture(agenda, { url: otherUrl, meetings: otherListing })).state).toBe('processed');
+  expect((await checkFixture(agenda, { url: otherUrl, meetings: otherListing })).state).toBe('partial');
 
   await page.goto('/');
   await expect(page.getByText('6 application observations')).toBeVisible({ timeout: 2000 });
@@ -299,7 +303,7 @@ test('the council meeting identity separates same-day observations and survives 
   await expect(detail.getByText('Earlier agenda version', { exact: false })).toHaveCount(0);
 
   const updatedUrl = 'https://democracy.reading.gov.uk/ieListDocuments.aspx?CId=143&MId=7501&Ver=5';
-  expect((await checkFixture(revisedAgenda, { url: updatedUrl, meetings: listing.replace('7501&amp;Ver=4', '7501&amp;Ver=5') })).state).toBe('processed');
+  expect((await checkFixture(revisedAgenda, { url: updatedUrl, meetings: listing.replace('7501&amp;Ver=4', '7501&amp;Ver=5') })).state).toBe('partial');
   await page.reload();
   await expect(page.getByText('6 application observations')).toBeVisible();
   await list.getByRole('button', { name: /PL\/26\/0041.*Council meeting 7501/ }).click();
@@ -309,7 +313,7 @@ test('the council meeting identity separates same-day observations and survives 
     .toHaveAttribute('href', `${agendaUrl}#AI17`);
 
   const reverted = await checkFixture(agenda);
-  expect(reverted.state).toBe('processed');
+  expect(reverted.state).toBe('partial');
   await page.reload();
   await list.getByRole('button', { name: /PL\/26\/0041.*Council meeting 7501/ }).click();
   await expect(detail.getByText('GRANT subject to conditions.').filter({ visible: true })).toBeVisible();
@@ -366,15 +370,15 @@ const childCheck = `
   const run = await checkReadingAgenda({
     ...fixture.options,
     fetch: async url => {
-      if (url !== fixture.listingUrl && url !== fixture.agendaUrl) throw new Error('Unexpected source request: ' + url);
-      return new Response(url === fixture.listingUrl ? fixture.listing : fixture.agenda, { headers: { 'content-type': 'text/html' } });
+      if (!Object.hasOwn(fixture.sources, url)) throw new Error('Unexpected source request: ' + url);
+      return new Response(fixture.sources[url], { headers: { 'content-type': 'text/html' } });
     },
   });
   process.send(run);
   process.disconnect();
 `;
 
-async function startCheckProcess(html: string, pause?: 'commit' | 'agenda') {
+async function startCheckProcess(html: string, pause?: 'commit' | 'agenda', { date = '2026-11-28', sources = {} } = {}) {
   const path = resolve('tests/fixtures/reading-discovery/references.osm.pbf');
   const child = spawn(process.execPath, ['--input-type=module', '--eval', childCheck], { stdio: ['ignore', 'inherit', 'inherit', 'ipc'] });
   const exited = once(child, 'exit');
@@ -383,10 +387,10 @@ async function startCheckProcess(html: string, pause?: 'commit' | 'agenda') {
     exited.then(([code, signal]) => { throw new Error(`Fixture check exited before reporting (${code}, ${signal})`); }),
   ]);
   child.send({
-    pause, listingUrl, listing, agendaUrl, agenda: html,
+    pause, sources: { [listingUrl]: listing, [agendaUrl]: html, ...sources },
     options: {
       outputRoot: process.env.STREETFLUX_DISCOVERY_DIR,
-      date: '2026-11-28',
+      date,
       osm: { path, sha256: createHash('sha256').update(await readFile(path)).digest('hex') },
     },
   });
@@ -403,7 +407,7 @@ test('overlapping checks order agenda history by retrieval and check status by c
     opening.child.send('continue');
     const [lastCompleted] = await result;
     expect(await opening.exited).toEqual([0, null]);
-    expect(lastCompleted.state).toBe('processed');
+    expect(lastCompleted.state).toBe('partial');
     expect(lastCompleted.finishedAt > laterCapture.finishedAt).toBe(true);
 
     await page.goto('/');
@@ -428,7 +432,7 @@ test('an unchanged check retains its capture when an intervening revision finish
   try {
     expect(await intervening.result).toBe('agenda retrieved');
     const latest = await checkFixture(agenda);
-    expect(latest.state).toBe('unchanged');
+    expect(latest).toMatchObject({ state: 'partial', results: [{ state: 'unchanged' }] });
     const result = once(intervening.child, 'message');
     intervening.child.send('continue');
     expect((await result)[0].state).toBe('processed');
@@ -468,8 +472,8 @@ test('interrupted report publication preserves the last finished check and a fre
     await expect(detail.getByText('GRANT subject to conditions.')).toBeVisible();
     await expect(detail.getByText('REFUSE due to loss of original fabric.')).toHaveCount(0);
 
-    const later = await checkFixture(laterAgenda, { date: '2026-12-02', url: laterAgendaUrl });
-    expect(later.state).toBe('processed');
+    const later = await checkFixture(laterAgenda, { date: '2026-12-02', url: laterAgendaUrl, meetings: decemberListing });
+    expect(later).toMatchObject({ state: 'partial', results: [{ state: 'processed' }], skipped: [{ url: agendaUrl }] });
     await page.reload();
     await expect(page.getByText('5 application observations')).toBeVisible();
     await expect(page.getByRole('link', { name: 'Incomplete agenda check for 4 November 2026' }))
@@ -487,4 +491,126 @@ test('interrupted report publication preserves the last finished check and a fre
   } finally {
     await server.close();
   }
+});
+
+test('check-now rechecks a previously seen agenda when a newer meeting is advertised', async ({ page }) => {
+  await checkFixture(agenda);
+  const requests: string[] = [];
+  const result = await checkReadingAgenda({
+    outputRoot: process.env.STREETFLUX_DISCOVERY_DIR!,
+    date: '2026-12-02',
+    fetch: async url => {
+      requests.push(url);
+      const html = url === listingUrl ? listing
+        : url === laterAgendaUrl ? laterAgenda
+        : url === agendaUrl ? revisedAgenda : '';
+      return new Response(html, { headers: { 'content-type': 'text/html' } });
+    },
+  });
+  expect(requests).toEqual([listingUrl, laterAgendaUrl, agendaUrl]);
+  expect(result.state).toBe('processed');
+
+  await page.goto('/');
+  const list = page.getByRole('region', { name: 'Choose a change' });
+  await expect(list.getByRole('button', { name: 'PL/26/0041 · Twin Hall · 2 December 2026' })).toBeVisible();
+  await list.getByRole('button', { name: 'PL/26/0041 · Twin Hall · 4 November 2026' }).click();
+  const detail = page.getByRole('region', { name: 'Selected change' });
+  await expect(detail.getByText('REFUSE due to loss of original fabric.')).toBeVisible();
+  await detail.getByText('Earlier agenda version', { exact: false }).click();
+  await expect(detail.getByText('GRANT subject to conditions.')).toBeVisible();
+});
+
+test('main app shows a running check, partial coverage and recovery alongside retained list evidence', async ({ page }, testInfo) => {
+  const outputRoot = process.env.STREETFLUX_DISCOVERY_DIR!;
+  const first = await checkFixture(supportedAgenda);
+  expect(first.state).toBe('processed');
+  let started!: () => void;
+  const starting = new Promise<void>(resolve => { started = resolve; });
+  let release!: () => void;
+  const blocked = new Promise<void>(resolve => { release = resolve; });
+  const options = {
+    date: '2026-12-02',
+    outputRoot,
+    fetch: async (url: string) => {
+      if (url === agendaUrl) {
+        started();
+        await blocked;
+        return new Response('Forbidden', { status: 403 });
+      }
+      return new Response(url === listingUrl ? listing : laterAgenda, { headers: { 'content-type': 'text/html' } });
+    },
+  };
+  const partial = runReadingDiscovery({ check: options });
+  try {
+    await starting;
+    await page.goto('/');
+    await expect(page.getByText('Discovery check in progress.')).toBeVisible();
+    await expect(page.getByText('Last successful check', { exact: false }).locator('time')).toHaveAttribute('datetime', first.finishedAt);
+  } finally {
+    release();
+    await partial;
+  }
+  expect(await partial).toMatchObject({ state: 'partial', retries: 0 });
+  await page.route('**/MapView.tsx*', route => route.abort());
+  await page.setViewportSize({ width: 320, height: 800 });
+  await page.reload();
+  await page.addStyleTag({ content: ':root { font-size: 200%; }' });
+  await expect(page.getByText('Check partial.', { exact: false })).toBeVisible();
+  await expect(page.getByText('Saved coverage may be stale', { exact: false })).toBeVisible();
+  await expect(page.getByText('Last successful check', { exact: false }).locator('time')).toHaveAttribute('datetime', first.finishedAt);
+  const coverage = page.getByText('Latest check coverage', { exact: true });
+  await coverage.press('Enter');
+  await expect(page.getByText('Agenda unavailable: HTTP 403', { exact: false })).toBeVisible();
+  await expect(page.getByRole('link', { name: 'Meeting 2 December 2026' })).toHaveAttribute('href', laterAgendaUrl);
+  await expect(page.getByRole('link', { name: 'Meeting 4 November 2026' })).toHaveAttribute('href', agendaUrl);
+  await expect(page.getByText(/Map unavailable\. All changes/)).toBeVisible();
+  await expect(page.getByText('An unmarked place may still have a proposal.', { exact: false })).toBeVisible();
+  await page.locator('.agenda-check').screenshot({ path: testInfo.outputPath('partial-coverage-320.png') });
+  const entry = page.getByRole('button', { name: 'PL/26/0041 · Twin Hall · 4 November 2026' });
+  await entry.press('Enter');
+  await expect(page.getByText('GRANT subject to conditions.')).toBeVisible();
+  await expect(page.getByRole('link', { name: 'Agenda item 17.' })).toBeVisible();
+  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(320);
+  await page.getByRole('region', { name: 'Selected change' }).screenshot({ path: testInfo.outputPath('retained-evidence-320.png') });
+
+  const recovered = await runReadingDiscovery({ check: {
+    ...options,
+    fetch: async url => new Response(url === listingUrl ? listing : url === agendaUrl ? revisedAgenda : laterAgenda,
+      { headers: { 'content-type': 'text/html' } }),
+  } });
+  expect(recovered).toMatchObject({ state: 'processed' });
+  await page.reload();
+  await expect(page.getByText('Saved coverage may be stale', { exact: false })).toHaveCount(0);
+  await expect(page.getByText('Check partial.', { exact: false })).toHaveCount(0);
+  await entry.click();
+  await expect(page.getByText('REFUSE due to loss of original fabric.')).toBeVisible();
+});
+
+test('an interrupted multi-meeting check keeps each unfinished meeting until that source is recovered', async ({ page }) => {
+  const stopped = await startCheckProcess(revisedAgenda, 'commit', {
+    date: '2026-12-02', sources: { [laterAgendaUrl]: laterAgenda },
+  });
+  try {
+    expect(await stopped.result).toBe('before report commit');
+  } finally {
+    stopped.child.kill('SIGKILL');
+    await stopped.exited;
+  }
+  await page.goto('/');
+  const december = page.getByRole('link', { name: 'Incomplete agenda check for 2 December 2026' });
+  const november = page.getByRole('link', { name: 'Incomplete agenda check for 4 November 2026' });
+  await expect(december).toHaveAttribute('href', laterAgendaUrl);
+  await expect(november).toHaveAttribute('href', agendaUrl);
+
+  await checkFixture(revisedAgenda);
+  await page.reload();
+  await expect(december).toBeVisible();
+  await expect(november).toHaveCount(0);
+  const recovered = await startCheckProcess(revisedAgenda, undefined, {
+    date: '2026-12-02', sources: { [laterAgendaUrl]: laterAgenda },
+  });
+  expect(await recovered.result).toMatchObject({ state: 'processed' });
+  await recovered.exited;
+  await page.reload();
+  await expect(december).toHaveCount(0);
 });

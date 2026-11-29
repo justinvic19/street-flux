@@ -85,8 +85,42 @@ export interface AgendaSourceIdentity {
   meetingDate: string;
 }
 
+export type AgendaCheckState = 'processed' | 'unchanged' | 'partial' | 'failed';
+export type DiscoveryCheckState = AgendaCheckState | 'no-agenda';
+
+export interface DiscoveryScope {
+  listingUrl: string;
+  from: string;
+  through: string;
+  agendaLimit: number;
+  retryLimit: number;
+  timeoutMs: number;
+  maxHtmlBytes: number;
+}
+
+export interface MeetingCheck extends AgendaSourceIdentity {
+  state: AgendaCheckState;
+  reason: string | null;
+  excludedItems: number;
+  unsupportedItems: number;
+}
+
 export interface DiscoveryDisplay {
-  lastCheck: { finishedAt: string; state: 'processed' | 'unchanged' | 'failed' | 'no-agenda'; reason: string | null } | null;
+  lastCheck: {
+    finishedAt: string;
+    state: DiscoveryCheckState;
+    reason: string | null;
+    scope: DiscoveryScope;
+    meetings: MeetingCheck[];
+    excludedMeetings?: number;
+    skipped: (AgendaSourceIdentity & { reason: string })[];
+    requests: number;
+    retries: number;
+  } | null;
+  lastAttemptAt: string | null;
+  lastSuccess: { finishedAt: string; scope: DiscoveryScope } | null;
+  activity: { checking: boolean; schedule: { nextCheckAt?: string } | null };
+  overdue: boolean;
   agendas: AgendaObservations[];
   incompleteChecks: { startedAt: string; agenda: AgendaSourceIdentity | null }[];
   unreadableReports: number;

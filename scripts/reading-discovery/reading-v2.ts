@@ -34,13 +34,13 @@ function text(html: string) {
 }
 
 const months = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
-export function listedAgenda(html: string, listingUrl: string, from: string, through: string) {
+export function listedAgendas(html: string, listingUrl: string, from: string, through: string) {
   const rows = [...html.matchAll(/<li\b[^>]*>\s*<a\b[^>]*class="mgMeetingTableLnk"\s+href="([^"]+)"[^>]*>([\s\S]*?)<\/a>([\s\S]*?)<\/li>/gi)];
   if (!rows.length || rows.length !== [...html.matchAll(/<a\b[^>]*class="mgMeetingTableLnk"/gi)].length) {
     throw new Error('Committee listing format or access is unrecognised');
   }
   const agendas = rows.flatMap(([, href, label, availability]) => {
-    if (!/^\s*-\s*Agenda(?:,|$)/i.test(text(availability))) return [];
+    if (!/^\s*-\s*Agenda(?:,|$)/i.test(text(availability)) || /\bcancelled\b/i.test(text(label) + ' ' + text(availability))) return [];
     const date = text(label).match(/^(\d{1,2}) ([A-Z][a-z]{2}) (\d{4})\b/);
     if (!date) throw new Error('An advertised agenda has an unrecognised meeting date');
     const meetingDate = `${date[3]}-${String(months.indexOf(date[2]) + 1).padStart(2, '0')}-${date[1].padStart(2, '0')}`;
@@ -55,10 +55,16 @@ export function listedAgenda(html: string, listingUrl: string, from: string, thr
     return [{ meetingDate, url: url.href }];
   });
   agendas.sort((a, b) => b.meetingDate.localeCompare(a.meetingDate) || a.url.localeCompare(b.url));
-  if (agendas[0] && agendas[1]?.meetingDate === agendas[0].meetingDate && agendas[1].url !== agendas[0].url) {
-    throw new Error('More than one agenda is listed on the latest date; selection needs inspection');
+  const unique = new Map<string, (typeof agendas)[number]>();
+  for (const agenda of agendas) {
+    const identity = meetingIdentity(agenda.url);
+    const prior = unique.get(identity);
+    if (prior && (prior.url !== agenda.url || prior.meetingDate !== agenda.meetingDate)) {
+      throw new Error('The listing gives conflicting agenda links or dates for one meeting');
+    }
+    unique.set(identity, agenda);
   }
-  return agendas[0] ?? null;
+  return { agendas: [...unique.values()], excluded: rows.length - agendas.length };
 }
 
 const currentReference = 'PL/\\d{2}/\\d{4}';

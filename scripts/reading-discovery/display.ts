@@ -1,7 +1,8 @@
 import type { Plugin } from 'vite';
 import type { AgendaObservations, DiscoveryDisplay } from '../../src/exploration/agenda-observations.ts';
-import { agendaCaptures, readSavedRuns, sameAgendaVersion } from './runs.ts';
+import { agendaCaptures, meetingResults, readSavedRuns, sameAgendaVersion } from './runs.ts';
 import { meetingIdentity, meetingReference, readingObservationId } from './reading-v2.ts';
+import { defaultCadenceMs, readDiscoveryActivity } from './schedule.ts';
 
 export { discoveryDirectory } from './runs.ts';
 
@@ -21,9 +22,26 @@ function displayCapture(agenda: AgendaObservations, retrievedAt: string): Agenda
 async function readDisplay(directory: string, allowFixtures: boolean): Promise<DiscoveryDisplay> {
   const { completed, pending, unreadable } = await readSavedRuns(directory);
   const latest = completed.find(run => !run.fixture || allowFixtures);
-  const fixture = latest ? latest.fixture : [...pending, ...unreadable].find(run => !run.fixture || allowFixtures)?.fixture;
-  const lastCheck = latest ? { finishedAt: latest.finishedAt, state: latest.state, reason: latest.reason } : null;
+  const [schedule, checking] = await Promise.all([
+    readDiscoveryActivity(directory, allowFixtures, 'schedule'),
+    readDiscoveryActivity(directory, allowFixtures, 'check'),
+  ]);
+  const fixture = latest ? latest.fixture : [...pending, ...unreadable].find(run => !run.fixture || allowFixtures)?.fixture ??
+    (allowFixtures && (schedule || checking) ? true : undefined);
   const checks = completed.filter(run => run.fixture === fixture);
+  const lastCheck = latest ? {
+    finishedAt: latest.finishedAt, state: latest.state, reason: latest.reason, scope: latest.scope,
+    meetings: meetingResults(latest).map(({ observations: _, ...meeting }) => meeting),
+    excludedMeetings: latest.excludedMeetings, skipped: latest.skipped ?? [],
+    requests: latest.attempts.length, retries: latest.retries,
+  } : null;
+  const success = checks.find(run => (run.state === 'processed' || run.state === 'unchanged' || run.state === 'no-agenda') &&
+    meetingResults(run).every(result => result.unsupportedItems === 0));
+  const lastSuccess = success ? { finishedAt: success.finishedAt, scope: success.scope } : null;
+  const lastAttemptAt = [checking?.startedAt, ...checks.map(run => run.startedAt),
+    ...pending.filter(run => run.fixture === fixture).map(run => run.startedAt)]
+    .reduce<string | null>((last, time) => time && (!last || time > last) ? time : last, null);
+  const overdue = Boolean(lastSuccess && Date.now() - Date.parse(lastSuccess.finishedAt) > (schedule?.cadenceMs ?? defaultCadenceMs));
   const agendas: AgendaObservations[] = [];
   const previousByMeeting = new Map<string, AgendaObservations>();
   // Older reports stored unchanged captures as processed. Keep transitions, including returns to older content.
@@ -34,13 +52,15 @@ async function readDisplay(directory: string, allowFixtures: boolean): Promise<D
     previousByMeeting.set(meeting, observations);
     agendas.push(displayCapture(observations, retrievedAt));
   }
-  const incompleteChecks = pending.filter(run => run.fixture === fixture && !checks.some(check =>
-    run.agenda && check.startedAt > run.startedAt && (check.state === 'processed' || check.state === 'unchanged') &&
-    check.agenda?.url === run.agenda.url && check.agenda.meetingDate === run.agenda.meetingDate &&
+  const incompleteChecks = pending.filter(run => run.fixture === fixture && (!checking || run.startedAt < checking.startedAt) && !checks.some(check =>
+    run.agenda && check.startedAt > run.startedAt &&
+    meetingResults(check).some(result => result.url === run.agenda?.url && result.meetingDate === run.agenda.meetingDate &&
+      (result.state === 'processed' || result.state === 'unchanged') && result.unsupportedItems === 0) &&
     (!run.agendaHash || check.attempts.some(attempt => attempt.url === run.agenda?.url && attempt.snapshot?.sha256 === run.agendaHash)),
   )).map(({ startedAt, agenda }) => ({ startedAt, agenda }));
   const unreadableReports = unreadable.filter(run => run.fixture === fixture).length;
-  return { lastCheck, agendas: agendas.reverse(), incompleteChecks, unreadableReports, fixture };
+  return { lastCheck, lastAttemptAt, lastSuccess, activity: { checking: Boolean(checking), schedule }, overdue,
+    agendas: agendas.reverse(), incompleteChecks, unreadableReports, fixture };
 }
 
 export function localDiscoveryDisplay(directory: string, allowFixtures: boolean): Plugin {

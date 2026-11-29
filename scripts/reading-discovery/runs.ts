@@ -1,10 +1,20 @@
-import { readdir, readFile } from 'node:fs/promises';
+import { createHash } from 'node:crypto';
+import { readdir, readFile, realpath } from 'node:fs/promises';
 import { resolve } from 'node:path';
 import { z } from 'zod';
-import type { AgendaObservations, AgendaSourceIdentity, DiscoveryDisplay } from '../../src/exploration/agenda-observations.ts';
+import type { AgendaObservations, AgendaSourceIdentity, DiscoveryCheckState, DiscoveryScope, MeetingCheck } from '../../src/exploration/agenda-observations.ts';
 
 export const discoveryDirectory = '.local/reading-discovery';
-export const selectedAgendaFile = 'selected-agenda.json';
+export const selectedAgendasFile = 'selected-agendas.json';
+export const agendaFolder = (url: string) => 'source-' + createHash('sha256').update(url).digest('hex');
+
+export async function canonicalRunRoot(path: string) {
+  const absolute = await realpath(path).catch((error: NodeJS.ErrnoException) => {
+    if (error.code !== 'ENOENT') throw error;
+    return resolve(path);
+  });
+  return process.platform === 'win32' ? absolute.toLowerCase() : absolute;
+}
 
 export interface Attempt {
   url: string;
@@ -16,21 +26,37 @@ export interface Attempt {
   failure: string | null;
   snapshot: { file: string; sha256: string; bytes: number; retrievedAt: string } | null;
 }
+export interface MeetingResult extends MeetingCheck {
+  observations: AgendaObservations | null;
+}
+
 export interface DiscoveryRun {
-  version: 1;
+  version: 1 | 2;
   fixture?: true;
   parser: string;
   startedAt: string;
   finishedAt: string;
-  scope: { listingUrl: string; from: string; through: string; agendaLimit: number; retryLimit: number; timeoutMs: number; maxHtmlBytes: number };
+  scope: DiscoveryScope;
   attribution: string;
   reuseBasis: string;
   agenda: AgendaSourceIdentity | null;
-  state: NonNullable<DiscoveryDisplay['lastCheck']>['state'];
+  state: DiscoveryCheckState;
   reason: string | null;
   attempts: Attempt[];
   retries: number;
   observations: AgendaObservations | null;
+  results?: MeetingResult[];
+  excludedMeetings?: number;
+  skipped?: (AgendaSourceIdentity & { reason: string })[];
+}
+
+export function meetingResults(run: DiscoveryRun): MeetingResult[] {
+  if (run.results) return run.results;
+  if (!run.agenda || run.state === 'no-agenda') return [];
+  const items = run.observations?.items ?? [];
+  return [{ ...run.agenda, state: run.state, reason: run.reason, observations: run.observations,
+    excludedItems: items.filter(item => item.disposition === 'excluded').length,
+    unsupportedItems: items.filter(item => item.disposition === 'unsupported').length }];
 }
 
 interface PendingRun {
@@ -55,26 +81,26 @@ export function compareCaptureTime(a: CaptureTime, b: CaptureTime) {
 type VersionEvidence = Pick<AgendaObservations, 'agendaUrl' | 'meetingDate' | 'sourceHash'>;
 
 export function agendaCaptures(runs: DiscoveryRun[]) {
-  const timeline = runs.flatMap(run => {
-    if (!run.agenda || (run.state !== 'processed' && run.state !== 'unchanged')) return [];
-    const { url: agendaUrl, meetingDate } = run.agenda;
-    const attempt = run.attempts.find(attempt => attempt.url === agendaUrl);
-    const retrievedAt = run.observations?.retrievedAt ?? attempt?.snapshot?.retrievedAt;
-    const sourceHash = run.observations?.sourceHash ?? attempt?.snapshot?.sha256;
+  const timeline = runs.flatMap(run => meetingResults(run).flatMap(result => {
+    if (result.state === 'failed') return [];
+    const { url: agendaUrl, meetingDate } = result;
+    const attempt = run.attempts.find(attempt => attempt.url === agendaUrl && attempt.snapshot);
+    const retrievedAt = result.observations?.retrievedAt ?? attempt?.snapshot?.retrievedAt;
+    const sourceHash = result.observations?.sourceHash ?? attempt?.snapshot?.sha256;
     if (!retrievedAt || !sourceHash) return [];
     const evidence: VersionEvidence = { agendaUrl, meetingDate, sourceHash };
-    return [{ run, evidence, retrievedAt, requestedAt: attempt?.requestedAt ?? run.startedAt, startedAt: run.startedAt }];
-  }).sort((a, b) => compareCaptureTime(a, b) ||
-    a.run.finishedAt.localeCompare(b.run.finishedAt) ||
+    return [{ finishedAt: run.finishedAt, result, evidence, retrievedAt, requestedAt: attempt?.requestedAt ?? run.startedAt, startedAt: run.startedAt }];
+  })).sort((a, b) => compareCaptureTime(a, b) ||
+    a.finishedAt.localeCompare(b.finishedAt) ||
     a.evidence.agendaUrl.localeCompare(b.evidence.agendaUrl) ||
     a.evidence.sourceHash.localeCompare(b.evidence.sourceHash));
 
   // An unchanged check still observed bytes. A concurrently saved revision can make that capture a transition.
   const parsed = new Map<string, { observations: AgendaObservations; reason: string | null }>();
-  return timeline.flatMap(({ run, ...capture }) => {
+  return timeline.flatMap(({ result, ...capture }) => {
     const { agendaUrl, meetingDate, sourceHash } = capture.evidence;
     const key = JSON.stringify([agendaUrl, meetingDate, sourceHash]);
-    if (run.observations) parsed.set(key, { observations: run.observations, reason: run.reason });
+    if (result.observations) parsed.set(key, { observations: result.observations, reason: result.reason });
     const proof = parsed.get(key);
     return proof ? [{ ...capture, ...proof }] : [];
   });
@@ -112,8 +138,7 @@ const observation = z.object({
     rejected: z.array(z.object({ osmId: z.number(), objectType: z.string().optional(), reason: z.string() })),
   }),
 });
-const report = z.object({
-  version: z.literal(1),
+const reportBase = z.object({
   fixture: z.literal(true).optional(),
   startedAt: z.iso.datetime(),
   finishedAt: z.iso.datetime(),
@@ -124,7 +149,13 @@ const report = z.object({
     url: z.string(), requestedAt: z.iso.datetime(),
     snapshot: z.object({ sha256: z.string(), retrievedAt: z.iso.datetime() }).nullable(),
   })),
-  observations: z.object({
+  scope: z.object({
+    listingUrl: httpsUrl, from: z.iso.date(), through: z.iso.date(),
+    agendaLimit: z.number(), retryLimit: z.number(), timeoutMs: z.number(), maxHtmlBytes: z.number(),
+  }),
+  retries: z.number(),
+});
+const observations = z.object({
     agendaUrl: httpsUrl,
     meetingDate: z.iso.date(),
     retrievedAt: z.iso.datetime(),
@@ -135,20 +166,46 @@ const report = z.object({
       itemId: z.string(), itemNumber: z.string(), itemUrl: httpsUrl, heading: z.string().nullable(),
       disposition: z.enum(['emitted', 'excluded', 'unsupported']), reason: z.string(), observationIds: z.array(z.string()),
     })),
-  }).nullable(),
+}).nullable();
+const v1 = reportBase.extend({
+  version: z.literal(1),
+  observations,
 }).refine(run => run.state !== 'processed' || Boolean(run.observations && run.agenda));
+const v2 = reportBase.extend({
+  version: z.literal(2),
+  state: z.enum(['processed', 'unchanged', 'partial', 'failed', 'no-agenda']),
+  excludedMeetings: z.number(),
+  skipped: z.array(agendaSource.extend({ reason: z.string() })),
+  results: z.array(agendaSource.extend({
+    state: z.enum(['processed', 'unchanged', 'partial', 'failed']),
+    reason: z.string().nullable(),
+    excludedItems: z.number(),
+    unsupportedItems: z.number(),
+    observations,
+  }).refine(result => (result.state !== 'processed' && result.state !== 'partial') || result.observations !== null)),
+});
+const report = z.union([v1, v2]);
 
-async function readPendingAgenda(directory: string) {
-  let agenda: AgendaSourceIdentity | null = null;
-  try {
-    const saved = agendaSource.safeParse(JSON.parse(await readFile(resolve(directory, selectedAgendaFile), 'utf8')));
-    if (saved.success) agenda = saved.data;
-  } catch {
-    // The process may have stopped before selecting an agenda or completing its selection record.
-  }
+async function savedAgendaHash(directory: string) {
   const files = await readdir(directory).catch(() => []);
-  const agendaHash = files.map(file => file.match(/^agenda-([a-f\d]{64})\.html$/)?.[1]).find(Boolean) ?? null;
-  return { agenda, agendaHash };
+  return files.map(file => file.match(/^agenda-([a-f\d]{64})\.html$/)?.[1]).find(Boolean) ?? null;
+}
+
+async function readPendingAgendas(directory: string) {
+  try {
+    const saved = z.array(agendaSource).parse(JSON.parse(await readFile(resolve(directory, selectedAgendasFile), 'utf8')));
+    if (saved.length) return Promise.all(saved.map(async agenda => ({
+      agenda, agendaHash: await savedAgendaHash(resolve(directory, agendaFolder(agenda.url))),
+    })));
+  } catch {
+    // No complete multi-meeting selection was saved, or this run used the legacy selection file.
+  }
+  try {
+    const agenda = agendaSource.parse(JSON.parse(await readFile(resolve(directory, 'selected-agenda.json'), 'utf8')));
+    return [{ agenda, agendaHash: await savedAgendaHash(directory) }];
+  } catch {
+    return [{ agenda: null, agendaHash: null }];
+  }
 }
 
 export async function readSavedRuns(directory: string) {
@@ -162,18 +219,17 @@ export async function readSavedRuns(directory: string) {
   for (const entry of entries) {
     if (!entry.isDirectory() || !entry.name.startsWith('run-')) continue;
     const start = entry.name.match(/^run-(\d{4}-\d{2}-\d{2}T\d{2})-(\d{2})-(\d{2}\.\d{3}Z)-(fixture-)?[A-Za-z0-9]+$/);
-    const fixture = start?.[4] ? true : undefined;
+    const fixture: true | undefined = start?.[4] ? true : undefined;
     try {
       const json = await readFile(resolve(directory, entry.name, 'run.json'), 'utf8');
       const value: unknown = JSON.parse(json);
       if (!report.safeParse(value).success) throw new Error('Unrecognised saved check report');
-      completed.push(value as DiscoveryRun);
+      const run = value as DiscoveryRun;
+      completed.push(fixture ? { ...run, fixture: true } : run);
     } catch (error) {
       if (start && (error as NodeJS.ErrnoException).code === 'ENOENT') {
-        pending.push({
-          startedAt: `${start[1]}:${start[2]}:${start[3]}`, fixture,
-          ...await readPendingAgenda(resolve(directory, entry.name)),
-        });
+        const targets = await readPendingAgendas(resolve(directory, entry.name));
+        pending.push(...targets.map(target => ({ startedAt: `${start[1]}:${start[2]}:${start[3]}`, fixture, ...target })));
       } else {
         unreadable.push({ fixture });
       }
