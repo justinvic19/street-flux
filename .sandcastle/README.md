@@ -4,6 +4,63 @@ This pilot wraps pinned Sandcastle 0.14.1 with subscription quota, a persistent 
 
 The only configured application scope is spec #12, tickets #13–#15. Ticket #13 already exists in base commit `aae146a`; dispatch stops for human acceptance and tracker reconciliation while that issue remains open. The harness does not accept, close or repeat it. Implementation uses the existing hosted implementation role; fresh independent reviews use the review role. Local coding agents remain disabled.
 
+## How the pieces fit together
+
+There are three separate layers. **Matt's skills define the work; Sandcastle runs the agent in an isolated environment; StreetFlux decides when that run is allowed.** The files in this directory are StreetFlux additions using Sandcastle's library. This directory layout and quota policy are not an official Sandcastle template or a fork of Matt's skills.
+
+```mermaid
+flowchart TD
+    Timer[Windows Task Scheduler: every 10 minutes] --> Bridge[windows.mjs: forward into WSL]
+    Bridge --> CLI[main.mts: controls and readiness]
+    CLI --> Gates{runner.mts: may this job run?}
+    Gates -->|Quota wait| State[state.mts: save deadline and checkpoint]
+    State --> Timer
+    Gates -->|Paused, failed or human decision| Stop[Remain stopped]
+    Gates -->|Allowed| Adapter[sandbox.mts: model and runtime setup]
+    Adapter --> Sandcastle[Sandcastle: worktree, Docker and agent execution]
+    Sandcastle --> Skills[Matt's implement-spec / implement / TDD / code-review]
+    Skills --> Result[Preserved work, checks and independent reports]
+    Result --> Human[Human inspection before acceptance or main merge]
+```
+
+| Responsibility | Supplied by | StreetFlux's part |
+| --- | --- | --- |
+| Ticket dependencies, implementation workflow, TDD and separate Standards/Spec reviews | Official Matt Pocock skills plugin | Supply the approved issue, project constraints and task roles; leave upstream skills unchanged. |
+| Git worktrees, sandbox lifecycle and Docker execution | Sandcastle 0.14.1 | Choose named branches, build our image, enforce one worker, and verify the old container actually stopped. |
+| Agent-provider factories and session-transfer utilities | Sandcastle | Use `codex(...)` and `transferCodexSession(...)`; capture checkpoints and choose a fresh handoff when capture is unavailable. |
+| Live Codex allowance and reset information | Codex app-server | Read it in `quota.mts` and apply our 15% reserve and reset policy. Sandcastle's token counts are not the subscription allowance. |
+| Timer, pause/arm/stop commands, readiness receipts and approved scope | StreetFlux | Implemented by the files below; not provided by Matt's workflow skills. |
+| Model-routing policy, auth bridge, browser dependencies and compatibility fixes | StreetFlux | Read the project role definitions, prepare the container and retain upstream code unchanged. |
+
+## Source map and configuration
+
+| File | What it owns |
+| --- | --- |
+| [main.mts](main.mts) | Public commands, configured spec/ticket scope, readiness checks and explicit arming. The pilot allowlist is here; this is not an arbitrary-backlog worker. |
+| [quota.mts](quota.mts) | `fiveHourReservePercent = 15`, actual quota reads, account/window validation and reset-plus-30-seconds calculation. |
+| [runner.mts](runner.mts) | Dispatch gates, in-flight quota/control monitoring, 45-minute invocation limit, checkpoint consumption and human acceptance states. |
+| [sandbox.mts](sandbox.mts) | Read model roles, call Sandcastle, prepare auth/routing, run readiness probes and construct the upstream implementation prompt. Its `provider()` function is the current provider-selection seam. |
+| [state.mts](state.mts) | Durable state, short metadata transactions and the clone-wide worker lock, including retention when teardown is uncertain. |
+| [windows.mjs](windows.mjs) | Windows entry point forwarding commands and configured executable paths to the actual Linux controller. |
+| [schedule.ps1](schedule.ps1) | Register, enable, disable and remove only our current-user Windows task; the ten-minute interval is defined here. |
+| [Dockerfile](Dockerfile) | Our container dependencies and installation of the unchanged upstream plugin. The Docker sandbox provider itself comes from Sandcastle. |
+| [package.json](package.json), [package-lock.json](package-lock.json) | Pinned standalone harness dependencies, separate from the application's dependencies. |
+| [tests/cli.test.mts](tests/cli.test.mts) | Public CLI regression tests. Live `probe` separately checks the real runtime. |
+| Ignored `runtime/windows.json` in the Windows checkout | Local WSL distribution, Linux checkout and executable/auth-cache paths; this is not the quota or model policy. |
+| Ignored `runtime/` in the Linux checkout | Actual job state, readiness receipt, locks, logs, sessions and checkpoints. Use `status` to inspect the job rather than changing these files to clear a gate. |
+
+Model policy is read from the configured **`contextRoot`**, currently the original Windows project checkout, rather than inferred from ticket difficulty:
+
+| Work | Role file relative to `contextRoot` | Current setting |
+| --- | --- | --- |
+| Bounded read-only investigation | `.codex/agents/streetflux_explorer.toml` | `gpt-6-luna`, high reasoning |
+| Implementation and the hosted harness invocation | `.codex/agents/streetflux_implementer.toml` | `gpt-6.2-sol`, medium reasoning |
+| Fresh independent Standards and Spec reviews | `.codex/agents/streetflux_reviewer.toml` | `gpt-6.2-sol`, high reasoning |
+
+`docs/agents/model-routing.md` in that context root explains the policy; the TOML files hold the actual model/effort settings. The adapter reads them and stages them into the sandbox. There is no automatic difficulty classifier, cheapest-model selection or autonomous local coding route. Merely editing the written table does not change the TOML settings.
+
+Readiness fingerprints include runtime source, the image identity, routing files and configured job. Changes to those inputs require a new probe before arming. Keep the Windows source and installed Linux controller aligned; editing the Windows copy alone does not update the running controller. A README-only edit does not change that fingerprint.
+
 ## Runtime
 
 Use Node 24.19 and Docker Desktop's Linux engine through Ubuntu/WSL2. Run the controller in an isolated clone on Ubuntu's ext4 filesystem. Native Windows Sandcastle 0.14.1 generates invalid drive-letter Docker mounts. The Docker image supplies Codex 0.172.0, GitHub CLI, Chrome and the official Matt Pocock plugin. No upstream files are patched. A small provider adapter replaces Sandcastle's misplaced `-a` CLI flag with equivalent config overrides, retaining automatic approval review inside Docker.
@@ -46,6 +103,41 @@ For direct WSL use, the equivalent environment variables are `STREETFLUX_CODEX_B
 
 Windows Task Scheduler can invoke the wrapper every ten minutes. `powershell -File .sandcastle/schedule.ps1 register` requires matching readiness and registers an **initially disabled**, current-user, least-privilege task. After explicitly arming/resuming, use `enable`. `disable` disarms and disables that task; `remove` disarms and removes only the owned task. It refuses to overwrite an unrelated task. The owner must remain logged in and the laptop awake, with Docker available. No password, automatic login or wake timer is configured.
 
+### Everyday PowerShell controls
+
+For this installation, start in the isolated Windows harness checkout, not the original app checkout:
+
+```powershell
+cd C:\Code\street-flux\.local\worktrees\sandcastle-afk
+
+# Inspect; none of these starts implementation.
+node .sandcastle/windows.mjs status
+node .sandcastle/windows.mjs quota
+node .sandcastle/windows.mjs plan
+& ./.sandcastle/schedule.ps1 status
+```
+
+```powershell
+# Pause without deleting the task or the job.
+node .sandcastle/windows.mjs pause
+
+# Stop automatic work and disable its timer.
+& ./.sandcastle/schedule.ps1 disable
+```
+
+To restart an approved, ready job after an ordinary pause or disable:
+
+```powershell
+node .sandcastle/windows.mjs resume
+node .sandcastle/windows.mjs arm
+& ./.sandcastle/schedule.ps1 enable
+
+# Optional: check once now instead of waiting for the timer.
+node .sandcastle/windows.mjs tick
+```
+
+`resume` clears only the pause flag; it does not re-arm a job or clear a human/failure/crash gate. `arm` refuses those blocked states. Inspect and resolve the blocker before reconfiguring the same approved job. The existing #13 acceptance gate is not permission to rerun or automatically accept #13. `register` is a one-time installation command, not the normal restart command.
+
 ## Stop and recovery behaviour
 
 The five-hour reserve is **15%**: 85% used or more blocks dispatch. Weekly exhaustion also blocks. Unknown windows, account type, allowance or errors never authorise inference. Quota waits use the latest blocking reset timestamp plus 30 seconds; a later timer tick rechecks actual quota. No paid fallback or automatic reset redemption exists. During a job, quota is checked roughly every minute; in-flight work and other sessions can overshoot the reserve. This is a checkpoint policy, not a billing ceiling.
@@ -55,6 +147,25 @@ Only quota waits automatically retry. A user pause survives ticks. Normal agent 
 Private `runtime/` holds state, attempt/model/session identities, logs and a job-matched branch/worktree checkpoint. The public Worktree API preserves dirty work even when sandbox setup fails. A usable interrupted conversation is captured using Sandcastle's public session-transfer utility and consumed by the next quota retry. If capture is unavailable, the retry inspects preserved work and makes a fresh handoff. The probe records whether it resumed the interrupted conversation or the last successfully captured session; it does not prove capture succeeds for every interruption.
 
 The exclusive worker lock lives in the controller's canonical `runtime/`, independent of `--state-dir`. It is deliberately not reclaimed automatically after a crash: a Docker agent might still be alive. Teardown checks Docker after SDK cleanup. An inaccessible engine or surviving AFK container retains the lock and writes `unsafe-sandbox.json`; it cannot trigger a quota retry. Inspect those files and the recorded `active-sandbox.json`, controller PID, container and branch/worktree first. Stop any surviving owned container, verify Docker is reachable and no owned writer remains, then remove only the stale lock and safety marker. A saved `running` phase subsequently stops for human inspection. Never delete worktrees or reset branches to recover. Short metadata-lock leftovers also require inspection.
+
+## Possible future provider switching — not implemented
+
+Today, insufficient Codex quota means **wait for Codex's reset**. There is no Codex-to-Claude fallback, Claude login, Claude quota sensor or second-provider review route in this runner. `--spend-reserve` is an explicitly authorised setup-probe exception, not provider switching or permission to spend API credits.
+
+The installed Sandcastle 0.14.1 API exports both `codex(...)` and `claudeCode(...)`. That supplies an execution mechanism; it does not supply our subscription availability, budget, capability or handoff policy. Codex and Claude Code are agent tools/providers; GPT and Claude model names are a separate choice within a provider. The current adapter deliberately accepts hosted `gpt-` model roles and requires ChatGPT authentication, so replacing a model name with a Claude name will not enable a switch.
+
+A future, separately authorised slice could add the following around the existing Sandcastle provider seam, without changing Matt's skills:
+
+| Extension point | Required behaviour before enabling fallback |
+| --- | --- |
+| Provider-aware routing near `sandbox.mts`'s `provider()` | Choose an explicitly approved provider, model and effort for implementation and each independent review. Distinguish provider unavailability from a failed implementation needing greater capability. |
+| Resource checks alongside `quota.mts` | Keep Codex's reserve; establish a separate, tested Claude authentication/usage signal and its own limits. The Codex sensor cannot measure Claude allowance. If reliable remaining capacity cannot be established, keep waiting. |
+| Dispatch policy in `runner.mts` | Switch only for an authorised availability condition. A pause, source restriction, material decision, failed verification or human gate must not be bypassed by switching providers. |
+| Recovery metadata in `state.mts` and checkpoints | Record provider/model/attempt identities and preserve the same approved job and work. Never pass a Codex conversation ID to Claude Code. Start a fresh conversation with the issue, existing diff, checks and unresolved findings. |
+| Sandbox and readiness probe | Establish Claude Code installation, permitted authentication/billing, skill discovery, actual verification, fresh independent reviewers, interruption recovery and confirmed teardown. Stop the old writer before starting the next one. |
+| Verification and acceptance | Ensure required reviewers are available too; spare implementation capacity alone is insufficient. Preserve the same TDD, two-axis review and human acceptance gates. No paid fallback becomes authorised merely because another subscription runs out. |
+
+Conceptually, the future decision would be: authorised Codex capacity available → Codex; otherwise, explicitly approved and verified Claude capacity available → fresh Claude Code handoff; otherwise → save the wait and stop. Which provider to prefer after Codex resets, and which provider performs each review, remain policy decisions for that future slice. No such routing or billing change is made by this README.
 
 ## Verification
 
