@@ -63,20 +63,22 @@ async function readDisplay(directory: string, fixtureMode: boolean): Promise<Dis
   }
   const incompleteChecks: DiscoveryDisplay['incompleteChecks'] = [];
   const interruptedHistory: DiscoveryDisplay['interruptedHistory'] = [];
-  for (const { fixture: runFixture, startedAt, agenda, agendaHash } of pending) {
+  for (const { fixture: runFixture, startedAt, targets } of pending) {
     if (runFixture !== fixture || (checking && startedAt >= checking.startedAt)) continue;
-    const recovered = agenda ? checks.some(check => check.startedAt > startedAt &&
-      meetingResults(check).some(result => meetingIdentity(result.url) === meetingIdentity(agenda.url) &&
-        (result.state === 'processed' || result.state === 'unchanged') && result.unsupportedItems === 0)) :
-      successes.some(check => check.startedAt > startedAt);
-    if (!recovered) {
-      incompleteChecks.push({ startedAt, agenda });
-      continue;
+    for (const { agenda, agendaHash } of targets) {
+      const recovered = agenda ? checks.some(check => check.startedAt > startedAt &&
+        meetingResults(check).some(result => meetingIdentity(result.url) === meetingIdentity(agenda.url) &&
+          (result.state === 'processed' || result.state === 'unchanged') && result.unsupportedItems === 0)) :
+        successes.some(check => check.startedAt > startedAt);
+      if (!recovered) {
+        incompleteChecks.push({ startedAt, agenda });
+        continue;
+      }
+      const unprocessedHash = agenda && agendaHash && !captures.some(({ evidence }) => sameAgendaVersion(evidence, {
+        agendaUrl: agenda.url, meetingDate: agenda.meetingDate, sourceHash: agendaHash,
+      })) ? agendaHash : null;
+      interruptedHistory.push({ startedAt, agenda, unprocessedHash });
     }
-    const unprocessedHash = agenda && agendaHash && !captures.some(({ evidence }) => sameAgendaVersion(evidence, {
-      agendaUrl: agenda.url, meetingDate: agenda.meetingDate, sourceHash: agendaHash,
-    })) ? agendaHash : null;
-    interruptedHistory.push({ startedAt, agenda, unprocessedHash });
   }
   const unreadableReports = unreadable.filter(run => run.fixture === fixture).length;
   return { lastCheck, lastAttemptAt, lastSuccess, activity: { checking: Boolean(checking), schedule }, overdue,

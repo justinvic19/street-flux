@@ -836,6 +836,47 @@ test('a saved listing identifies its bounded previous targets when selection was
   await expect(page.getByText('No fully successful check saved.')).toBeVisible();
 });
 
+for (const phase of ['listing', 'commit'] as const) {
+  test(`an interrupted check at the ${phase} boundary retains an advertised meeting beyond its request limit`, async ({ page }, testInfo) => {
+    const minutes = '<table class="mgAgendaItems"><tr><td class="mgItemNumberCell"><a name="AI1"></a>1.</td><td><p class="mgAiTitleTxt">Minutes</p></td></tr></table>';
+    const meetingRow = (id: number, day: number) =>
+      `<li><a class="mgMeetingTableLnk" href="ieListDocuments.aspx?CId=143&amp;MId=${id}&amp;Ver=4">${day} Nov 2026</a> - Agenda</li>`;
+    const selected = [8106, 8105, 8104, 8103, 8102, 8101];
+    const selectedListing = selected.map((id, index) => meetingRow(id, 16 - index)).join('');
+    const selectedSources = Object.fromEntries(selected.map(id => [agendaUrl.replace('7501', String(id)), minutes]));
+    const cappedUrl = agendaUrl.replace('7501', '8100');
+    const interrupted = await startCheckProcess(minutes, phase, {
+      sources: { [listingUrl]: selectedListing + meetingRow(8100, 10), ...selectedSources },
+    });
+    try {
+      expect(await interrupted.result).toBe(phase === 'listing' ? 'listing retrieved' : 'before report commit');
+    } finally {
+      interrupted.child.kill('SIGKILL');
+      await interrupted.exited;
+    }
+
+    await page.goto('/');
+    await expect(page.getByRole('link', { name: /Incomplete agenda check for/ })).toHaveCount(6);
+    await expect(page.getByRole('link', { name: 'Incomplete agenda check for 10 November 2026' })).toHaveCount(0);
+
+    const followUp = await startCheckProcess(minutes, undefined, {
+      sources: { [listingUrl]: selectedListing, ...selectedSources },
+    });
+    expect(await followUp.result).toMatchObject({ attempts: [listingUrl, ...Object.keys(selectedSources)].map(url => ({ url, status: 200 })) });
+    expect(await followUp.exited).toEqual([0, null]);
+
+    await page.reload();
+    await page.getByText('Latest check coverage', { exact: true }).click();
+    await expect(page.getByText('Check partial.', { exact: false })).toBeVisible({ timeout: 2000 });
+    await expect(page.getByText('No fully successful check saved.')).toBeVisible();
+    await expect(page.getByText('At most 6 agendas. 7 requests, including 0 retries.', { exact: false })).toBeVisible();
+    const omitted = page.getByRole('link', { name: 'Meeting 10 November 2026' });
+    await expect(omitted).toHaveAttribute('href', cappedUrl);
+    await expect(omitted.locator('..')).toContainText('Skipped. This in-scope agenda is no longer advertised in the listing.');
+    await page.locator('.agenda-check').screenshot({ path: testInfo.outputPath('interrupted-listing-coverage.png') });
+  });
+}
+
 test('a parser-level unsupported capture retains dated source evidence and attribution after recovery', async ({ page }, testInfo) => {
   const supported = await checkFixture(supportedAgenda);
   const failed = await checkFixture('<main><h1>Synthetic unrecognised agenda structure</h1></main>');

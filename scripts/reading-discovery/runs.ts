@@ -68,8 +68,8 @@ export function meetingResults(run: DiscoveryRun): MeetingResult[] {
 interface PendingRun {
   startedAt: string;
   fixture?: true;
-  agenda: AgendaSourceIdentity | null;
-  agendaHash: string | null;
+  advertised: AgendaSourceIdentity[];
+  targets: { agenda: AgendaSourceIdentity | null; agendaHash: string | null }[];
 }
 
 interface CaptureTime {
@@ -239,14 +239,15 @@ const pendingScope = z.object({
   agendaLimit: z.number().int().min(1).max(agendaLimit),
 }).refine(scope => scope.from <= scope.through);
 
-async function recoverPendingSelection(directory: string) {
+async function recoverPendingListing(directory: string) {
   const scope = pendingScope.parse(JSON.parse(await readFile(resolve(directory, listingScopeFile), 'utf8')));
   const snapshots = (await readdir(directory)).filter(file => /^listing-[a-f\d]{64}\.html$/.test(file));
-  if (snapshots.length !== 1) return [];
+  if (snapshots.length !== 1) return null;
   const [file] = snapshots;
   const html = await readFile(resolve(directory, file));
-  if (html.length > maxHtmlBytes || createHash('sha256').update(html).digest('hex') !== file.slice(8, -5)) return [];
-  return listedAgendas(html.toString('utf8'), scope.listingUrl, scope.from, scope.through).agendas.slice(0, scope.agendaLimit);
+  if (html.length > maxHtmlBytes || createHash('sha256').update(html).digest('hex') !== file.slice(8, -5)) return null;
+  const advertised = listedAgendas(html.toString('utf8'), scope.listingUrl, scope.from, scope.through).agendas;
+  return { advertised, selected: advertised.slice(0, scope.agendaLimit) };
 }
 
 async function pendingAgendas(directory: string, selected: AgendaSourceIdentity[]) {
@@ -255,7 +256,7 @@ async function pendingAgendas(directory: string, selected: AgendaSourceIdentity[
   })));
 }
 
-async function readPendingAgendas(directory: string) {
+async function readPendingTargets(directory: string, recoveredSelection: AgendaSourceIdentity[]) {
   try {
     const saved = z.array(agendaSource).parse(JSON.parse(await readFile(resolve(directory, selectedAgendasFile), 'utf8')));
     if (saved.length) return pendingAgendas(directory, saved);
@@ -266,8 +267,7 @@ async function readPendingAgendas(directory: string) {
     const agenda = agendaSource.parse(JSON.parse(await readFile(resolve(directory, 'selected-agenda.json'), 'utf8')));
     return [{ agenda, agendaHash: await savedAgendaHash(directory) }];
   } catch {
-    const selected = await recoverPendingSelection(directory).catch(() => []);
-    if (selected.length) return pendingAgendas(directory, selected);
+    if (recoveredSelection.length) return pendingAgendas(directory, recoveredSelection);
     return [{ agenda: null, agendaHash: null }];
   }
 }
@@ -292,8 +292,10 @@ export async function readSavedRuns(directory: string) {
       completed.push(fixture ? { ...run, fixture: true } : run);
     } catch (error) {
       if (start && (error as NodeJS.ErrnoException).code === 'ENOENT') {
-        const targets = await readPendingAgendas(resolve(directory, entry.name));
-        pending.push(...targets.map(target => ({ startedAt: `${start[1]}:${start[2]}:${start[3]}`, fixture, ...target })));
+        const runDirectory = resolve(directory, entry.name);
+        const listing = await recoverPendingListing(runDirectory).catch(() => null);
+        const targets = await readPendingTargets(runDirectory, listing?.selected ?? []);
+        pending.push({ startedAt: `${start[1]}:${start[2]}:${start[3]}`, fixture, targets, advertised: listing?.advertised ?? [] });
       } else {
         unreadable.push({ fixture });
       }

@@ -181,7 +181,8 @@ export async function checkReadingAgenda({
     const { completed, pending } = await readSavedRuns(outputRoot);
     const earlierTargets = [
       ...completed.filter(run => Boolean(run.fixture) === fixture).flatMap(run => [...meetingResults(run), ...(run.skipped ?? [])]),
-      ...pending.filter(run => Boolean(run.fixture) === fixture && run.startedAt < startedAt).map(run => run.agenda),
+      ...pending.filter(run => Boolean(run.fixture) === fixture && run.startedAt < startedAt)
+        .flatMap(run => [...run.targets.map(target => target.agenda), ...run.advertised]),
     ];
     for (const target of earlierTargets) {
       if (!target || target.meetingDate < from || target.meetingDate > through) continue;
