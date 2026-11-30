@@ -45,7 +45,10 @@ const schema = z.object({
     documentRoute: z.object({ url, label: text, sources }).optional(), geometry: geometry.nullable(),
     locationExplanation: z.object({
       meaning: text,
-      evidence: z.array(claim.extend({ locator: text, pdfPage: z.number().int().positive().optional(), checked: day })).min(1),
+      evidence: z.array(claim.extend({
+        locator: text, pdfPage: z.number().int().positive().optional(), checked: day,
+        accessAttempt: z.object({ date: day, outcome: text }).optional(),
+      })).min(1),
       method: text, limits: text,
     }).optional(),
   })),

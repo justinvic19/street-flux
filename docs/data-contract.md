@@ -23,7 +23,7 @@ Status: initial invariants; define an executable schema with the first checked s
 - Validate coordinate order, coordinate reference system, and geometry validity before displaying imported data.
 - Missing geometry is allowed as missing information. Never invent a precise polygon to fill a gap.
 - Approximation and inference must remain visible in the UI, not merely in stored metadata.
-- Documentary location evidence is separate from the coordinate/reference source and drawing method. An optional record-level location explanation preserves plain-language meaning, linked evidence with page/section locators and its own check date, drawing choices and unresolved extent, even when geometry is unavailable. A targeted location check does not refresh source-wide, permission, delivery or geometry checks.
+- Documentary location evidence is separate from the coordinate/reference source and drawing method. An optional record-level location explanation preserves plain-language meaning, linked evidence with page/section locators and its own check date, drawing choices and unresolved extent, even when geometry is unavailable. A failed document access attempt preserves its own date and outcome without changing the recorded content check. A targeted location check does not refresh source-wide, permission, delivery or geometry checks.
 
 ## Independent fixtures
 

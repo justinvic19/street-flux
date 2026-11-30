@@ -1,6 +1,76 @@
 import { expect, test } from '@playwright/test';
 import AxeBuilder from '@axe-core/playwright';
 
+test('Friar Street distinguishes the corridor and the dated documentary evidence from scheme extent', async ({ page }) => {
+  await page.clock.setFixedTime(new Date('2028-01-01T12:00:00Z'));
+  await page.goto('/');
+  await page.getByRole('button', { name: 'Friar Street enhancements', exact: true }).click();
+  const explanation = page.getByRole('region', { name: 'Why this shape?' });
+  await expect(explanation).toContainText(/approximate corridor along Friar Street/i);
+  await expect(explanation).toContainText(/investigating changes to Friar Street/);
+  await expect(explanation).toContainText('PDF p.18 (cover counted as page 1)');
+  await expect(explanation.getByRole('link', { name: 'Draft Delivery Plan', exact: true })).toHaveAttribute('href', 'https://democracy.reading.gov.uk/mgConvert2PDF.aspx?ID=39924#page=18');
+  await expect(explanation).toContainText('Location evidence checked: 1 November 2026');
+  await expect(explanation).toContainText(/access attempt on 26 November 2026.+HTTP 403/i);
+  await expect(explanation).toContainText(/content was not freshly verified/);
+  await expect(explanation).toContainText(/six selected OpenStreetMap street segments/);
+  await expect(explanation).toContainText(/StreetFlux chose the endpoints/);
+  await expect(explanation).toContainText(/width on screen is a map symbol.+no measurement on the ground/);
+  await expect(explanation).toContainText(/road layout, closure, scheme endpoints, scheme width or which properties would be affected/);
+
+  const listText = await explanation.innerText();
+  const map = page.getByRole('region', { name: 'Where change is being considered' });
+  const mapChoice = map.getByRole('button', { name: 'Select Friar Street enhancements on map' });
+  const mapLabel = map.getByText('Indicative corridor', { exact: true });
+  await expect(mapLabel).toBeVisible();
+  await page.getByRole('button', { name: 'Broad Street Mall', exact: true }).click();
+  await expect(mapChoice).toHaveAttribute('aria-pressed', 'false');
+  await mapChoice.scrollIntoViewIfNeeded();
+  // Click the painted line, which need not pass through the centre of its bounds.
+  const point = await mapChoice.evaluate((path: SVGPathElement) => {
+    const location = path.getPointAtLength(path.getTotalLength() / 2).matrixTransform(path.getScreenCTM()!);
+    return { x: location.x, y: location.y };
+  });
+  await page.mouse.click(point.x, point.y);
+  await expect(mapChoice).toHaveAttribute('aria-pressed', 'true');
+  await expect(explanation).toHaveText(listText, { useInnerText: true });
+  await map.getByRole('button', { name: 'Zoom to selected location' }).click();
+  await expect(mapChoice).toBeInViewport();
+  await expect(mapLabel).toBeVisible();
+  await explanation.getByText('Technical geometry provenance', { exact: true }).click();
+  await expect(explanation.getByText(/reading-reference[.]geojson/)).toBeVisible();
+  await expect(explanation.getByText(/Geometry checked: 1 November 2026/)).toBeVisible();
+  await expect(map.getByRole('link', { name: 'Reference GeoJSON', exact: true })).toBeVisible();
+});
+
+test('Friar Street evidence remains keyboard reachable with 200% text at 320px when the map fails', async ({ page }) => {
+  await page.setViewportSize({ width: 320, height: 800 });
+  await page.route('**/MapView.tsx*', route => route.abort());
+  await page.goto('/');
+  await expect(page.getByText(/Map unavailable[.] All changes/)).toBeVisible();
+  await page.addStyleTag({ content: ':root { font-size: 200%; }' });
+  await expect(page.locator('html')).toHaveCSS('font-size', '32px');
+  const choice = page.getByRole('button', { name: 'Friar Street enhancements', exact: true });
+  await choice.focus();
+  await page.keyboard.press('Enter');
+  await expect(choice).toBeFocused();
+  const detail = page.getByRole('region', { name: 'Selected change' });
+  await expect(detail.getByRole('heading', { name: 'Friar Street enhancements', exact: true })).toBeVisible();
+  const explanation = detail.getByRole('region', { name: 'Why this shape?' });
+  await expect(explanation.getByText('PDF p.18 (cover counted as page 1)', { exact: true })).toBeVisible();
+  await expect(explanation.getByText(/26 November 2026.+HTTP 403/)).toBeVisible();
+  const technical = explanation.getByText('Technical geometry provenance', { exact: true });
+  await technical.focus();
+  await page.keyboard.press('Shift+Tab');
+  await expect(explanation.getByRole('link', { name: 'Draft Delivery Plan', exact: true })).toBeFocused();
+  await page.keyboard.press('Tab');
+  await expect(technical).toBeFocused();
+  await page.keyboard.press('Space');
+  await expect(explanation.getByText(/Coordinate\/reference source:/)).toBeVisible();
+  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(320);
+  expect((await new AxeBuilder({ page }).withTags(['wcag2a', 'wcag2aa', 'wcag21aa', 'wcag22aa']).analyze()).violations).toEqual([]);
+});
+
 test('mall map and list explain the approximate rectangle and link its documentary location evidence', async ({ page }) => {
   await page.clock.setFixedTime(new Date('2028-01-01T12:00:00Z'));
   await page.goto('/');
