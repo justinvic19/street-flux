@@ -34,6 +34,19 @@
       "uncertainty": [{ "text": "No settled road layout, scheme endpoints, closure or removal of all buses is established. The Vision 2040 title and consultation deadline are not physical-change dates.", "sources": ["rbc:S1", "rbc:S8"] }],
       "history": [{ "id": "friar:2026-investigation", "date": "2026-06", "text": "The draft Delivery Plan records investigation of Friar Street enhancements. This is the retained initiative version; no earlier scheme is asserted.", "sources": ["rbc:S1"], "follows": null, "relationship": "initial observation" }],
       "participationId": "rbc:vision-2026", "participationContext": "Use Friar Street as context for town-centre priorities. No current scheme-specific participation route has been verified.",
+      "locationExplanation": {
+        "meaning": "An approximate corridor along Friar Street, showing the general location of the council’s investigation.",
+        "evidence": [{
+          "text": "The Draft Delivery Plan records that the council is investigating changes to Friar Street, including possible partial pedestrianisation, bus access and delivery arrangements.",
+          "sources": ["rbc:S1"],
+          "locator": "PDF p.18 (cover counted as page 1)",
+          "pdfPage": 18,
+          "checked": "2026-11-01",
+          "accessAttempt": { "date": "2026-11-26", "outcome": "The request was refused (HTTP 403), so the content was not freshly verified." }
+        }],
+        "method": "We joined six selected OpenStreetMap street segments. StreetFlux chose the endpoints. The line’s width on screen is a map symbol. It gives no measurement on the ground.",
+        "limits": "The checked evidence does not establish a road layout, closure, scheme endpoints, scheme width or which properties would be affected."
+      },
       "geometry": null
     },
     {

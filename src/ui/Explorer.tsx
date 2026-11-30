@@ -151,6 +151,7 @@ function LocationExplanation({ record, label, sources }: { record: Catalogue['re
         })}
         <p>{evidence.locator}</p>
         <p>Location evidence checked: {formatDate(evidence.checked)}</p>
+        {evidence.accessAttempt && <p>Access attempt on {formatDate(evidence.accessAttempt.date)}. {evidence.accessAttempt.outcome}</p>}
       </div>)}
       <h4>How we drew it</h4><p>{explanation.method}</p>
       <h4>What remains unknown</h4><p>{explanation.limits}</p>

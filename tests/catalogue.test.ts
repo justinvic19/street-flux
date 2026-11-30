@@ -71,6 +71,8 @@ test.each([
   { evidence: [{ text: 'Synthetic', sources: ['test:source'], checked: '2026-11-26' }], path: 'records.0.locationExplanation.evidence.0.locator' },
   { evidence: [{ text: 'Synthetic', sources: ['test:source'], locator: 'Section 1', checked: 'not a date' }], path: 'records.0.locationExplanation.evidence.0.checked' },
   { evidence: [{ text: 'Synthetic', sources: ['test:source'], locator: 'PDF p.0', pdfPage: 0, checked: '2026-11-26' }], path: 'records.0.locationExplanation.evidence.0.pdfPage' },
+  { evidence: [{ text: 'Synthetic', sources: ['test:source'], locator: 'PDF p.2', checked: '2026-11-01', accessAttempt: { date: '2026-11', outcome: 'Synthetic refusal' } }], path: 'records.0.locationExplanation.evidence.0.accessAttempt.date' },
+  { evidence: [{ text: 'Synthetic', sources: ['test:source'], locator: 'PDF p.2', checked: '2026-11-01', accessAttempt: { date: '2026-11-26' } }], path: 'records.0.locationExplanation.evidence.0.accessAttempt.outcome' },
   { evidence: [], path: 'records.0.locationExplanation.evidence' },
 ])('synthetic: incomplete location provenance is rejected at $path', ({ evidence, path }) => {
   const input = syntheticCatalogue();
