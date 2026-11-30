@@ -149,9 +149,12 @@ test('theatre map and list explain the approximate rectangle and distinguish the
   const checks = explanation.getByText('Location evidence checked: 26 November 2026', { exact: true });
   await expect(checks).toHaveCount(2);
   const reportUrl = 'https://democracy.reading.gov.uk/documents/s33887/ABB%20-%20241392%20Hexagon.pdf';
-  const reportLinks = explanation.getByRole('link', { name: 'Hexagon variation officer report', exact: true });
-  await expect(reportLinks.nth(0)).toHaveAttribute('href', `${reportUrl}#page=15`);
-  await expect(reportLinks.nth(1)).toHaveAttribute('href', `${reportUrl}#page=3`);
+  const originalReport = explanation.getByRole('link', { name: 'Hexagon Studio Theatre — appended original officer report', exact: true });
+  const variationReport = explanation.getByRole('link', { name: 'Hexagon Studio Theatre — variation officer report', exact: true });
+  await expect(originalReport).toHaveAttribute('href', `${reportUrl}#page=15`);
+  await expect(variationReport).toHaveAttribute('href', `${reportUrl}#page=3`);
+  const sourceList = page.getByRole('region', { name: 'Sources and interpretation', exact: true });
+  await expect(sourceList.getByRole('link', { name: 'Hexagon variation officer report', exact: true })).toHaveAttribute('href', reportUrl);
   const listText = await explanation.innerText();
 
   await page.getByRole('button', { name: 'Broad Street Mall', exact: true }).click();
@@ -159,8 +162,8 @@ test('theatre map and list explain the approximate rectangle and distinguish the
   await theatreOnMap.click();
   await expect(theatreOnMap).toHaveAttribute('aria-pressed', 'true');
   await expect(explanation).toHaveText(listText, { useInnerText: true });
-  await expect(reportLinks.nth(0)).toHaveAttribute('href', `${reportUrl}#page=15`);
-  await expect(reportLinks.nth(1)).toHaveAttribute('href', `${reportUrl}#page=3`);
+  await expect(originalReport).toHaveAttribute('href', `${reportUrl}#page=15`);
+  await expect(variationReport).toHaveAttribute('href', `${reportUrl}#page=3`);
   const map = page.getByRole('region', { name: 'Where change is being considered' });
   const approximation = map.getByText(/Dashed shapes are approximate locations/);
   await expect(approximation).toBeVisible();
@@ -188,16 +191,17 @@ test('theatre source versions remain reachable by keyboard with 200% text at 320
   await expect(choice).toBeFocused();
 
   const explanation = page.getByRole('region', { name: 'Why this shape?' });
-  const links = explanation.getByRole('link', { name: 'Hexagon variation officer report', exact: true });
+  const originalReport = explanation.getByRole('link', { name: 'Hexagon Studio Theatre — appended original officer report', exact: true });
+  const variationReport = explanation.getByRole('link', { name: 'Hexagon Studio Theatre — variation officer report', exact: true });
   await expect(explanation.getByText(/PDF pp\.15–16, appended original report, sections 19\.1, 20\.1 and 20\.2/)).toBeVisible();
   await expect(explanation.getByText(/PDF p\.3, variation report, section 3\.1/)).toBeVisible();
   await expect(explanation.getByText(/shifting the bulk of the extension west/)).toBeVisible();
-  await links.nth(0).focus();
-  await expect(links.nth(0)).toBeFocused();
-  await expect(links.nth(0)).toHaveAttribute('href', /#page=15$/);
+  await originalReport.focus();
+  await expect(originalReport).toBeFocused();
+  await expect(originalReport).toHaveAttribute('href', /#page=15$/);
   await page.keyboard.press('Tab');
-  await expect(links.nth(1)).toBeFocused();
-  await expect(links.nth(1)).toHaveAttribute('href', /#page=3$/);
+  await expect(variationReport).toBeFocused();
+  await expect(variationReport).toHaveAttribute('href', /#page=3$/);
   const technical = explanation.getByText('Technical geometry provenance', { exact: true });
   await page.keyboard.press('Tab');
   await expect(technical).toBeFocused();

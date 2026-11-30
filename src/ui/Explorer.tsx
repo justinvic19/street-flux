@@ -147,7 +147,8 @@ function LocationExplanation({ record, label, sources }: { record: Catalogue['re
         {evidence.sources.map(id => {
           const source = sources.find(s => s.id === id)!; // Catalogue validation guarantees referenced sources exist.
           const href = evidence.pdfPage ? `${source.url.split('#')[0]}#page=${evidence.pdfPage}` : source.url;
-          return <p key={id}><a href={href}>{source.title}</a></p>;
+          const linkLabel = evidence.sources.length === 1 ? evidence.sourceLinkLabel : undefined;
+          return <p key={id}><a href={href}>{linkLabel ?? source.title}</a></p>;
         })}
         <p>{evidence.locator}</p>
         <p>Location evidence checked: {formatDate(evidence.checked)}</p>
