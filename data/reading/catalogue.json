@@ -80,6 +80,15 @@
         { "id": "hexagon:construction", "date": "2026-10-07", "text": "Council reports roof and connecting walkway in place, with opening expected spring 2027.", "sources": ["rbc:S5"], "follows": "hexagon:authorisation", "relationship": "physical-progress observation" }
       ],
       "participationId": "rbc:vision-2026", "participationContext": "No current scheme-specific route verified. The broader Vision invitation may inform cultural priorities; it does not reopen the theatre permission.",
+      "locationExplanation": {
+        "meaning": "Approximate location of the studio extension next to the Hexagon.",
+        "evidence": [
+          { "text": "The appended original report describes the general location beside the Hexagon's north-side back-of-house area, west of Queens Walk.", "sources": ["rbc:S6"], "locator": "PDF pp.15–16, appended original report, sections 19.1, 20.1 and 20.2 (cover counted as page 1)", "pdfPage": 15, "checked": "2026-11-26" },
+          { "text": "The later variation report describes shifting the bulk of the extension west. That change limits what the earlier report can tell us about the revised design.", "sources": ["rbc:S6"], "locator": "PDF p.3, variation report, section 3.1 (cover counted as page 1)", "pdfPage": 3, "checked": "2026-11-26" }
+        ],
+        "method": "We chose the edges of the rectangle using OpenStreetMap's outline of the existing Hexagon and the position of Queens Walk as references.",
+        "limits": "The rectangle is a guide to the general location. The current extension footprint and walkway alignment remain unverified."
+      },
       "geometry": null
     }
   ]

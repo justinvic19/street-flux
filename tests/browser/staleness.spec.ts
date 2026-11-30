@@ -8,7 +8,7 @@ test('past theatre target retains its dated report without implying current cons
   const detail = page.getByRole('region', { name: 'Selected change' });
   // Checked specification: S5 reported roof/walkway progress on 7 October 2026,
   // with a spring 2027 opening target. Acceptance example 4 leaves the outcome unknown.
-  await expect(detail.getByRole('paragraph').filter({ hasText: 'beside the existing Hexagon' })).toHaveText(
+  await expect(detail.getByRole('paragraph').filter({ hasText: 'On 7 October 2026, the council reported' })).toHaveText(
     'On 7 October 2026, the council reported the roof and connecting walkway in place for a new studio beside the existing Hexagon. That report gave an opening target of spring 2027.',
   );
   await expect(detail.getByText('Past target; outcome unverified', { exact: true })).toBeVisible();

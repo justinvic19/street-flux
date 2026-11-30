@@ -62,3 +62,77 @@ test('mall explanation remains keyboard accessible and readable with 200% text a
   await technical.scrollIntoViewIfNeeded();
   await page.screenshot({ path: 'test-results/mall-geometry-narrow-provenance.png' });
 });
+
+test('theatre map and list explain the approximate rectangle and distinguish the original report from the revision', async ({ page }) => {
+  await page.clock.setFixedTime(new Date('2028-01-01T12:00:00Z'));
+  await page.goto('/');
+  await page.getByRole('button', { name: 'Hexagon Studio Theatre', exact: true }).click();
+  const explanation = page.getByRole('region', { name: 'Why this shape?' });
+  await expect(explanation).toContainText(/Approximate location of the studio extension next to the Hexagon/);
+  await expect(explanation).toContainText(/appended original report.*north-side back-of-house area.*west of Queens Walk/);
+  await expect(explanation).toContainText('PDF pp.15–16, appended original report, sections 19.1, 20.1 and 20.2 (cover counted as page 1)');
+  await expect(explanation).toContainText(/variation report.*shifting the bulk of the extension west/);
+  await expect(explanation).toContainText('PDF p.3, variation report, section 3.1 (cover counted as page 1)');
+  await expect(explanation).toContainText(/OpenStreetMap.*existing Hexagon.*Queens Walk/);
+  await expect(explanation).toContainText(/we chose the edges of the rectangle/i);
+  await expect(explanation).toContainText(/current extension footprint and walkway alignment remain unverified/);
+  const checks = explanation.getByText('Location evidence checked: 26 November 2026', { exact: true });
+  await expect(checks).toHaveCount(2);
+  const reportUrl = 'https://democracy.reading.gov.uk/documents/s33887/ABB%20-%20241392%20Hexagon.pdf';
+  const reportLinks = explanation.getByRole('link', { name: 'Hexagon variation officer report', exact: true });
+  await expect(reportLinks.nth(0)).toHaveAttribute('href', `${reportUrl}#page=15`);
+  await expect(reportLinks.nth(1)).toHaveAttribute('href', `${reportUrl}#page=3`);
+  const listText = await explanation.innerText();
+
+  await page.getByRole('button', { name: 'Broad Street Mall', exact: true }).click();
+  const theatreOnMap = page.getByRole('button', { name: 'Select Hexagon Studio Theatre on map', exact: true });
+  await theatreOnMap.click();
+  await expect(theatreOnMap).toHaveAttribute('aria-pressed', 'true');
+  await expect(explanation).toHaveText(listText, { useInnerText: true });
+  await expect(reportLinks.nth(0)).toHaveAttribute('href', `${reportUrl}#page=15`);
+  await expect(reportLinks.nth(1)).toHaveAttribute('href', `${reportUrl}#page=3`);
+  const map = page.getByRole('region', { name: 'Where change is being considered' });
+  const approximation = map.getByText(/Dashed shapes are approximate locations/);
+  await expect(approximation).toBeVisible();
+  await map.screenshot({ path: 'test-results/theatre-geometry-overview.png' });
+  await map.getByRole('button', { name: 'Zoom to selected location', exact: true }).click();
+  await expect(theatreOnMap).toBeInViewport();
+  await expect(approximation).toBeVisible();
+  await map.screenshot({ path: 'test-results/theatre-geometry-site.png' });
+  await explanation.getByText('Technical geometry provenance', { exact: true }).click();
+  await expect(explanation).toContainText('Coordinate/reference source: reading-reference.geojson');
+  await expect(explanation).toContainText('Geometry checked: 1 November 2026');
+  await explanation.screenshot({ path: 'test-results/theatre-geometry-desktop.png' });
+});
+
+test('theatre source versions remain reachable by keyboard with 200% text at 320px when the map fails', async ({ page }) => {
+  await page.setViewportSize({ width: 320, height: 800 });
+  await page.route('**/MapView.tsx*', route => route.abort());
+  await page.goto('/');
+  await expect(page.getByText(/Map unavailable\. All changes/)).toBeVisible();
+  await page.addStyleTag({ content: ':root { font-size: 200%; }' });
+  await expect(page.locator('html')).toHaveCSS('font-size', '32px');
+  const choice = page.getByRole('button', { name: 'Hexagon Studio Theatre', exact: true });
+  await choice.focus();
+  await page.keyboard.press('Enter');
+  await expect(choice).toBeFocused();
+
+  const explanation = page.getByRole('region', { name: 'Why this shape?' });
+  const links = explanation.getByRole('link', { name: 'Hexagon variation officer report', exact: true });
+  await expect(explanation.getByText(/PDF pp\.15–16, appended original report, sections 19\.1, 20\.1 and 20\.2/)).toBeVisible();
+  await expect(explanation.getByText(/PDF p\.3, variation report, section 3\.1/)).toBeVisible();
+  await expect(explanation.getByText(/shifting the bulk of the extension west/)).toBeVisible();
+  await links.nth(0).focus();
+  await expect(links.nth(0)).toBeFocused();
+  await expect(links.nth(0)).toHaveAttribute('href', /#page=15$/);
+  await page.keyboard.press('Tab');
+  await expect(links.nth(1)).toBeFocused();
+  await expect(links.nth(1)).toHaveAttribute('href', /#page=3$/);
+  const technical = explanation.getByText('Technical geometry provenance', { exact: true });
+  await page.keyboard.press('Tab');
+  await expect(technical).toBeFocused();
+  await page.keyboard.press('Space');
+  await expect(explanation.getByText(/Coordinate\/reference source:/)).toBeVisible();
+  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(320);
+  await explanation.screenshot({ path: 'test-results/theatre-geometry-narrow.png' });
+});
