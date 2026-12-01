@@ -22,6 +22,7 @@ export function Explorer({ catalogue, locationId, asOfDate, mapConfig, discovery
   const [panel, setPanel] = useState<{ selectedId: string | null; view: 'list' | 'detail'; open: boolean }>({ selectedId: null, view: 'list', open: true });
   const { selectedId } = panel;
   const panelBox = useRef<HTMLDivElement>(null);
+  const panelContent = useRef<HTMLDivElement>(null);
   const panelToggle = useRef<HTMLButtonElement>(null);
   const listBox = useRef<HTMLElement>(null);
   const detailBox = useRef<HTMLElement>(null);
@@ -30,6 +31,7 @@ export function Explorer({ catalogue, locationId, asOfDate, mapConfig, discovery
     focusPanel.current = true;
     setPanel({ selectedId: id, view: 'detail', open: true });
   }, []);
+  const selectRelated = (id: string) => setPanel({ selectedId: id, view: 'detail', open: true });
   const showList = () => {
     focusPanel.current = true;
     setPanel(current => ({ ...current, view: 'list', open: true }));
@@ -40,7 +42,7 @@ export function Explorer({ catalogue, locationId, asOfDate, mapConfig, discovery
     if (!panel.open) {
       panelToggle.current?.focus({ preventScroll: true });
     } else if (panel.view === 'detail') {
-      if (panelBox.current) panelBox.current.scrollTop = 0;
+      if (panelContent.current) panelContent.current.scrollTop = 0;
       detailBox.current?.focus();
     } else {
       const choice = listBox.current?.querySelector<HTMLButtonElement>('button[aria-pressed="true"]');
@@ -72,14 +74,17 @@ export function Explorer({ catalogue, locationId, asOfDate, mapConfig, discovery
       <div className="workspace">
         <section aria-labelledby="map-title" className="map-section">
           <h2 id="map-title" className="visually-hidden">Where change is being considered</h2>
-          <div className="map-frame"><MapFailure><Suspense fallback={<p>Loading map… The list is ready to use.</p>}><MapView entries={model.entries} observations={observations} meetingLabels={meetingLabels} itemLabels={itemLabels} fixtureLabel={fixtureLabel} selectedId={selectedId} config={mapConfig} onSelect={select} /></Suspense></MapFailure></div>
+          <div className="map-frame"><MapFailure><Suspense fallback={<p>Loading map… The list is ready to use.</p>}><MapView entries={model.entries} observations={observations} meetingLabels={meetingLabels} itemLabels={itemLabels} fixtureLabel={fixtureLabel} selectedId={selectedId} panelOpen={panel.open} panelRef={panelBox} config={mapConfig} onSelect={select} /></Suspense></MapFailure></div>
           <p className="map-note">Dashed shapes are approximate locations, not site, demolition or impact boundaries. Numbers match the list. Dark outline = selected. Corridor width is a screen symbol, not an affected area.</p>
+          <div className="legend"><span><i className="swatch" />Delivery unverified</span><span><i className="swatch strong" />Work reported (dated)</span>{observations.length > 0 && <span><i className="swatch reference-swatch" />Existing reference from an agenda match</span>}</div>
+          <p className="map-note">Sparse existing-place reference, checked {formatDate(mapConfig.checked)}. <a href={mapConfig.referenceDownload} download="reading-reference.geojson">Reference GeoJSON</a> · <a href={mapConfig.indicativeDownload} download="reading-indicative-geometry.geojson">Indicative GeoJSON</a> · <a href="https://opendatacommons.org/licenses/odbl/1-0/">ODbL 1.0</a></p>
         </section>
         <button type="button" className="panel-toggle" ref={panelToggle} aria-controls="changes-panel" aria-expanded={panel.open} onClick={() => {
           focusPanel.current = true;
           setPanel(current => ({ ...current, open: !current.open }));
         }}>{panel.open ? 'Close changes panel' : 'Open changes panel'}</button>
         <div id="changes-panel" className="changes-panel" ref={panelBox} hidden={!panel.open}>
+          <div className="panel-content" ref={panelContent}>
           {panel.view === 'list' ? <section id="changes" aria-labelledby="changes-title" className="change-list" ref={listBox} tabIndex={-1}>
           <div className="section-heading"><h2 id="changes-title">Choose a change</h2><span>{model.entries.length} {observations.length ? 'curated places' : 'places'}</span></div>
           <ul>{model.entries.map((entry, i) => <li key={entry.id}>
@@ -101,13 +106,12 @@ export function Explorer({ catalogue, locationId, asOfDate, mapConfig, discovery
           </section> : <section id="selected-change" aria-label="Selected change" className="selected-detail" ref={detailBox} tabIndex={-1}>
             <button type="button" className="panel-back" onClick={showList}>Back to all changes</button>
             {selected ? <Detail key={selected.id} entry={selected} sources={model.sources} /> : selectedVersions &&
-              <ObservationDetail key={selectedId} versions={selectedVersions} related={relatedObservations} meetingLabels={meetingLabels} onSelect={select} fixture={discovery?.fixture} />}
+              <ObservationDetail versions={selectedVersions} related={relatedObservations} meetingLabels={meetingLabels} onSelect={selectRelated} fixture={discovery?.fixture} />}
           </section>}
+          </div>
         </div>
       </div>
       <p className="visually-hidden" role="status">{model.entries.length + observations.length} changes. {selectedDescription ? `Selected: ${selectedDescription}.` : 'Select a place to explore its evidence.'}</p>
-      <div className="legend"><span><i className="swatch" />Delivery unverified</span><span><i className="swatch strong" />Work reported (dated)</span>{observations.length > 0 && <span><i className="swatch reference-swatch" />Existing reference from an agenda match</span>}</div>
-      <p className="map-note">Sparse existing-place reference, checked {formatDate(mapConfig.checked)}. <a href={mapConfig.referenceDownload} download="reading-reference.geojson">Reference GeoJSON</a> · <a href={mapConfig.indicativeDownload} download="reading-indicative-geometry.geojson">Indicative GeoJSON</a> · <a href="https://opendatacommons.org/licenses/odbl/1-0/">ODbL 1.0</a></p>
       <div id="agenda-status" tabIndex={-1}>
         {discovery && <AgendaCheck discovery={discovery} observationCount={observations.length} applicationCount={history.applications.size} />}
         {discoveryUnavailable && <p role="status">Saved committee observations are unavailable. Curated places remain available in the changes panel.</p>}

@@ -23,6 +23,7 @@ test('every checked case is selectable from the accessible list and real map wit
     } else await mapControl.click();
     await expect(detail).toHaveText(text, { useInnerText: true });
     await expect(detail.getByRole('link', { name: 'View council invitation', exact: true })).toHaveAttribute('href', 'https://www.reading.gov.uk/news/your-vision-of-reading-town-centre-in-2040/');
+    if (name !== 'Hexagon Studio Theatre') await detail.getByRole('button', { name: 'Back to all changes' }).click();
   }
   await expect(detail.getByText('Opening target: spring 2027', { exact: true })).toBeVisible();
   await expect(detail.getByText(/Issued variation notice and current conditions not checked/)).toBeVisible();

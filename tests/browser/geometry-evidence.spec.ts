@@ -23,6 +23,7 @@ test('Friar Street distinguishes the corridor and the dated documentary evidence
   const mapChoice = map.getByRole('button', { name: 'Select Friar Street enhancements on map' });
   const mapLabel = map.getByText('Indicative corridor', { exact: true });
   await expect(mapLabel).toBeVisible();
+  await page.getByRole('button', { name: 'Back to all changes' }).click();
   await page.getByRole('button', { name: 'Broad Street Mall', exact: true }).click();
   await expect(mapChoice).toHaveAttribute('aria-pressed', 'false');
   await mapChoice.scrollIntoViewIfNeeded();
@@ -53,8 +54,8 @@ test('Friar Street evidence remains keyboard reachable with 200% text at 320px w
   const choice = page.getByRole('button', { name: 'Friar Street enhancements', exact: true });
   await choice.focus();
   await page.keyboard.press('Enter');
-  await expect(choice).toBeFocused();
   const detail = page.getByRole('region', { name: 'Selected change' });
+  await expect(detail).toBeFocused();
   await expect(detail.getByRole('heading', { name: 'Friar Street enhancements', exact: true })).toBeVisible();
   const explanation = detail.getByRole('region', { name: 'Why this shape?' });
   await expect(explanation.getByText('PDF p.18 (cover counted as page 1)', { exact: true })).toBeVisible();
@@ -115,7 +116,7 @@ test('mall explanation remains keyboard accessible and readable with 200% text a
   await expect(page.getByText(/Map unavailable\. All changes/)).toBeVisible();
   const choice = page.getByRole('button', { name: 'Broad Street Mall', exact: true });
   await choice.focus(); await page.keyboard.press('Enter');
-  await expect(choice).toBeFocused();
+  await expect(page.getByRole('region', { name: 'Selected change' })).toBeFocused();
   await page.addStyleTag({ content: ':root { font-size: 200%; }' });
   await expect(page.locator('html')).toHaveCSS('font-size', '32px');
   const explanation = page.getByRole('region', { name: 'Why this shape?' });
@@ -157,6 +158,7 @@ test('theatre map and list explain the approximate rectangle and distinguish the
   await expect(sourceList.getByRole('link', { name: 'Hexagon variation officer report', exact: true })).toHaveAttribute('href', reportUrl);
   const listText = await explanation.innerText();
 
+  await page.getByRole('button', { name: 'Back to all changes' }).click();
   await page.getByRole('button', { name: 'Broad Street Mall', exact: true }).click();
   const theatreOnMap = page.getByRole('button', { name: 'Select Hexagon Studio Theatre on map', exact: true });
   await theatreOnMap.click();
@@ -188,7 +190,7 @@ test('theatre source versions remain reachable by keyboard with 200% text at 320
   const choice = page.getByRole('button', { name: 'Hexagon Studio Theatre', exact: true });
   await choice.focus();
   await page.keyboard.press('Enter');
-  await expect(choice).toBeFocused();
+  await expect(page.getByRole('region', { name: 'Selected change' })).toBeFocused();
 
   const explanation = page.getByRole('region', { name: 'Why this shape?' });
   const originalReport = explanation.getByRole('link', { name: 'Hexagon Studio Theatre — appended original officer report', exact: true });

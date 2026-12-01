@@ -7,6 +7,7 @@ test('reference labels stay visually neutral and resizing retains all three appr
   await expect(map).toHaveCSS('background-color', 'rgb(250, 251, 248)');
   await expect(page.locator('.reference-label').first()).toHaveCSS('background-color', 'rgba(0, 0, 0, 0)');
   await page.setViewportSize({ width: 320, height: 800 });
+  await page.getByRole('button', { name: 'Show all locations' }).click();
   await expect.poll(async () => {
     const viewport = await map.boundingBox();
     const shapes = await page.getByRole('button', { name: /^Select .* on map$/ }).all();

@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
+import type { RefObject } from 'react';
 import L from 'leaflet';
 import { booleanPointInPolygon } from '@turf/boolean-point-in-polygon';
 import 'leaflet/dist/leaflet.css';
@@ -16,16 +17,43 @@ export type MapConfig = {
   labelDirections?: { [id: string]: 'left' | 'right' | 'top' | 'bottom' };
   referenceLabels?: string[];
 };
-type Props = { entries: Entry[]; observations: AgendaObservation[]; meetingLabels: ReadonlyMap<string, string>; itemLabels: ReadonlyMap<string, string>; fixtureLabel?: string; selectedId: string | null; config: MapConfig; onSelect: (id: string) => void };
+type Props = { entries: Entry[]; observations: AgendaObservation[]; meetingLabels: ReadonlyMap<string, string>; itemLabels: ReadonlyMap<string, string>; fixtureLabel?: string; selectedId: string | null; panelOpen: boolean; panelRef: RefObject<HTMLDivElement | null>; config: MapConfig; onSelect: (id: string) => void };
 type MapPart = { shape: Point | LineString | Polygon; showLabel: boolean };
 type MapEntry = { id: string; name: string; meetingLabel?: string; fixtureLabel?: string; geometryLabel: string; deliveryEmphasis: boolean; reference: boolean; parts: MapPart[] };
 type Path = { id: string; layer: L.GeoJSON; element: Element };
 
-export default function MapView({ entries, observations, meetingLabels, itemLabels, fixtureLabel, selectedId, config, onSelect }: Props) {
+function mapPadding(map: L.Map, panel: HTMLElement | null, horizontal: number, vertical: number) {
+  const canvas = map.getContainer().getBoundingClientRect();
+  const obstruction = panel?.getBoundingClientRect();
+  const paddingTopLeft = L.point(horizontal, vertical);
+  const paddingBottomRight = L.point(horizontal, vertical);
+  if (obstruction?.width && obstruction.top < canvas.bottom && obstruction.bottom > canvas.top) {
+    paddingBottomRight.x += Math.max(0, canvas.right - obstruction.left);
+  }
+  return { paddingTopLeft, paddingBottomRight };
+}
+
+function panSelectionIntoView(map: L.Map, panel: HTMLElement | null, selection: L.LatLngBounds) {
+  if (!selection.isValid()) return;
+  const { paddingTopLeft, paddingBottomRight } = mapPadding(map, panel, 22, 30);
+  const visibleEnd = map.getSize().subtract(paddingBottomRight);
+  const start = map.latLngToContainerPoint(selection.getNorthWest());
+  const end = map.latLngToContainerPoint(selection.getSouthEast());
+  const pan = (start: number, end: number, min: number, max: number) => {
+    // Keep the centre visible if the whole mark cannot fit at the resident's zoom.
+    if (end - start > max - min) start = end = (start + end) / 2;
+    return start < min ? start - min : Math.max(0, end - max);
+  };
+  const offset = L.point(pan(start.x, end.x, paddingTopLeft.x, visibleEnd.x), pan(start.y, end.y, paddingTopLeft.y, visibleEnd.y));
+  if (offset.x || offset.y) map.panBy(offset, { animate: false });
+}
+
+export default function MapView({ entries, observations, meetingLabels, itemLabels, fixtureLabel, selectedId, panelOpen, panelRef, config, onSelect }: Props) {
   const host = useRef<HTMLDivElement>(null);
   const paths = useRef<Path[]>([]);
   const mapRef = useRef<L.Map | null>(null);
   const overview = useRef<L.LatLngBounds | null>(null);
+  const selection = useRef<L.LatLngBounds | null>(null);
   const [candidates, setCandidates] = useState<MapEntry[]>([]);
   const candidatePanel = useRef<HTMLDivElement>(null);
   useEffect(() => { if (candidates.length) candidatePanel.current?.querySelector('button')?.focus(); }, [candidates]);
@@ -49,11 +77,11 @@ export default function MapView({ entries, observations, meetingLabels, itemLabe
       navigationBounds.extend(displayBounds.pad(.2));
     }
     overview.current = displayBounds;
-    const map = L.map(host.current!, { zoomControl: true, scrollWheelZoom: false, minZoom: referenceShapes.length ? 11 : 14, maxZoom: 19, zoomSnap: .25, maxBounds: navigationBounds, maxBoundsViscosity: 1, zoomAnimation: false, fadeAnimation: false });
+    const map = L.map(host.current!, { zoomControl: true, scrollWheelZoom: false, minZoom: referenceShapes.length ? 11 : 14, maxZoom: 19, zoomSnap: .25, maxBounds: navigationBounds, maxBoundsViscosity: 1, zoomAnimation: false, fadeAnimation: false, trackResize: false, inertia: !window.matchMedia('(prefers-reduced-motion: reduce)').matches });
     mapRef.current = map;
     map.attributionControl.setPrefix(false);
     map.attributionControl.addAttribution('© <a href="https://www.openstreetmap.org/copyright">OpenStreetMap contributors</a>');
-    map.fitBounds(displayBounds, { padding: [30, 35] });
+    map.fitBounds(displayBounds, { ...mapPadding(map, panelRef.current, 30, 35), animate: false });
     L.geoJSON(config.reference, { interactive: false, style: feature => ({ color: '#a4b3b8', weight: feature?.geometry.type === 'LineString' ? 3 : 1.5, fillColor: '#e5e9e7', fillOpacity: 1 }) }).addTo(map);
     // Name each distinct reference feature once; labels describe existing context only.
     const named = new Set<string>();
@@ -108,35 +136,46 @@ export default function MapView({ entries, observations, meetingLabels, itemLabe
       });
     }
     const observer = new ResizeObserver(() => {
-      map.invalidateSize({ pan: false });
-      map.fitBounds(displayBounds, { padding: [30, 35], animate: false });
-      const compact = map.getSize().x < 500;
+      map.invalidateSize({ animate: false });
+      const visibleWidth = map.getSize().x - mapPadding(map, panelRef.current, 0, 0).paddingBottomRight.x;
+      const compact = visibleWidth < 500;
       host.current?.classList.toggle('compact-map', compact);
       for (const { id, layer } of paths.current) {
         const tooltip = layer.getTooltip();
         if (tooltip) { tooltip.options.direction = compact ? 'top' : config.labelDirections?.[id] ?? 'top'; tooltip.update(); }
       }
-    }); observer.observe(host.current!);
+      if (selection.current) panSelectionIntoView(map, panelRef.current, selection.current);
+    });
+    observer.observe(host.current!);
+    if (panelRef.current) observer.observe(panelRef.current);
     const controls = paths.current;
     return () => { observer.disconnect(); controls.length = 0; map.remove(); mapRef.current = null; };
-  }, [entries, observations, meetingLabels, itemLabels, fixtureLabel, config, onSelect]);
+  }, [entries, observations, meetingLabels, itemLabels, fixtureLabel, config, onSelect, panelRef]);
 
   useEffect(() => {
     for (const { id, element } of paths.current) {
       element.classList.toggle('selected-shape', id === selectedId);
       element.setAttribute('aria-pressed', String(id === selectedId));
     }
-  }, [selectedId, entries, observations]);
+    selection.current = L.featureGroup(paths.current.filter(path => path.id === selectedId).map(path => path.layer)).getBounds();
+    const map = mapRef.current;
+    if (map) panSelectionIntoView(map, panelRef.current, selection.current);
+  }, [selectedId, panelOpen, entries, observations, meetingLabels, itemLabels, fixtureLabel, config, onSelect, panelRef]);
 
   return <>
     <div className="map-canvas" ref={host} aria-label="Interactive map of indicative locations" />
-    <button className="map-reset" onClick={() => { setCandidates([]); if (overview.current) mapRef.current?.fitBounds(overview.current, { padding: [30, 35] }); }}>Show all locations</button>
+    <button className="map-reset" onClick={() => {
+      setCandidates([]);
+      const map = mapRef.current;
+      if (map && overview.current) map.fitBounds(overview.current, { ...mapPadding(map, panelRef.current, 30, 35), animate: false });
+    }}>Show all locations</button>
     <button className="map-zoom-selection" disabled={!entries.some(entry => entry.id === selectedId && entry.record.geometry) && !observations.some(record => record.id === selectedId && record.match.features.length)} onClick={() => {
-      const selected = paths.current.filter(path => path.id === selectedId);
-      if (selected.length) mapRef.current?.fitBounds(L.featureGroup(selected.map(path => path.layer)).getBounds(), { padding: [50, 65], maxZoom: 19, animate: false });
+      setCandidates([]);
+      const map = mapRef.current;
+      if (map && selection.current?.isValid()) map.fitBounds(selection.current, { ...mapPadding(map, panelRef.current, 50, 65), maxZoom: 19, animate: false });
     }}>Zoom to selected location</button>
     {candidates.length > 0 && <div className="overlap-choices" role="region" aria-label="Overlapping locations" ref={candidatePanel}><p>Several approximate locations overlap here. Choose a change:</p>{candidates.map(entry => <button key={entry.id} onClick={() => {
-      onSelect(entry.id); setCandidates([]); (paths.current.find(path => path.id === entry.id)?.element as SVGElement | undefined)?.focus();
+      onSelect(entry.id); setCandidates([]);
     }}>{[entry.name, entry.meetingLabel, entry.fixtureLabel].filter(Boolean).join(' · ')}</button>)}</div>}
   </>;
 }

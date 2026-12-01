@@ -74,6 +74,7 @@ test('check-now finds the agenda and shows its observations with the same eviden
   await expect(detail.getByText('Possible reference matches')).toBeVisible();
   const fromList = await detail.innerText();
 
+  await detail.getByRole('button', { name: 'Back to all changes' }).click();
   await list.getByRole('button', { name: 'PL/26/0043 · Felling of an Oak at Unknown House' }).click();
   await expect(detail.getByText('No usable reference geography', { exact: true })).toBeVisible();
   await expect(detail.getByRole('link', { name: 'Agenda item 18.' })).toBeVisible();
@@ -288,6 +289,7 @@ test('a later meeting has a separate observation and the full reference year sep
   await expect(detail.getByRole('link', { name: 'Agenda item 17.' })).toHaveAttribute('href', `${agendaUrl}#AI17`);
   await page.getByRole('button', { name: 'Select PL/26/0041 · Twin Hall on map · 2 December 2026' }).first().press('Enter');
   await expect(detail.getByText('DEFER for inspection.')).toBeVisible();
+  await detail.getByRole('button', { name: 'Back to all changes' }).click();
   await list.getByRole('button', { name: 'PL/25/0041 · Twin Hall · 2 December 2026' }).click();
   await expect(detail.getByRole('heading', { name: 'Committee observation history' })).toHaveCount(0);
 });
@@ -711,6 +713,7 @@ test('invalid saved reference geometry leaves usable agenda evidence and the res
     await expect(detail.getByText('Saved reference geometry did not pass validation.', { exact: false })).toBeVisible();
     await expect(detail.getByRole('link', { name: 'Agenda item 17.' })).toHaveAttribute('href', agendaUrl + '#AI17');
     await expect(page.getByRole('button', { name: 'Select PL/26/' + ref + ' · Twin Hall on map' })).toHaveCount(0);
+    await detail.getByRole('button', { name: 'Back to all changes' }).click();
   }
   await expect(page.getByRole('button', { name: 'Select Friar Street enhancements on map' })).toBeVisible();
 });
@@ -923,6 +926,7 @@ test('saved shapes with swapped coordinates or missing source nodes stay availab
     await expect(detail.getByText('Saved reference geometry did not pass validation.', { exact: false })).toBeVisible();
     await expect(detail.getByRole('link', { name: 'Agenda item 17.' })).toHaveAttribute('href', agendaUrl + '#AI17');
     await expect(page.getByRole('button', { name: 'Select PL/26/' + ref + ' · Twin Hall on map' })).toHaveCount(0);
+    await detail.getByRole('button', { name: 'Back to all changes' }).click();
   }
   await expect(page.getByRole('button', { name: 'Select Friar Street enhancements on map' })).toBeVisible();
 });

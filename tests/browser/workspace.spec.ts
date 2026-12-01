@@ -33,3 +33,50 @@ test('the desktop map dominates the opening view and the evidence panel reopens 
   await expect(theatre).toHaveAttribute('aria-pressed', 'true');
   await expect(mark).toHaveAttribute('aria-pressed', 'true');
 });
+
+test('opening the panel reveals an obscured selection without changing scale', async ({ page }) => {
+  await page.setViewportSize({ width: 1100, height: 800 });
+  await page.emulateMedia({ reducedMotion: 'reduce' });
+  await page.goto('/');
+  const mark = page.getByRole('button', { name: 'Select Hexagon Studio Theatre on map' });
+  const toggle = page.getByRole('button', { name: 'Close changes panel' });
+  await page.getByRole('button', { name: 'Hexagon Studio Theatre', exact: true }).click();
+  await page.getByRole('button', { name: 'Zoom to selected location' }).click();
+  const panelLeft = (await page.getByRole('region', { name: 'Selected change' }).boundingBox())!.x;
+  await toggle.click();
+
+  const original = (await mark.boundingBox())!;
+  const start = { x: 370, y: 270 };
+  await page.mouse.move(start.x, start.y);
+  await page.mouse.down();
+  await page.mouse.move(start.x + panelLeft + 45 - original.x, start.y, { steps: 18 });
+  await page.mouse.up();
+  await expect.poll(async () => (await mark.boundingBox())!.x).toBeGreaterThan(panelLeft);
+  await expect(mark).toBeInViewport();
+
+  await page.getByRole('button', { name: 'Open changes panel' }).press('Enter');
+  await expect(mark).toHaveAttribute('aria-pressed', 'true');
+  await expect.poll(async () => {
+    const box = (await mark.boundingBox())!;
+    return box.x + box.width;
+  }).toBeLessThan(panelLeft);
+  expect(Math.abs((await mark.boundingBox())!.width - original.width)).toBeLessThan(2);
+});
+
+test('resizing the workspace preserves the explored scale and keeps map controls reachable', async ({ page }) => {
+  await page.setViewportSize({ width: 1320, height: 900 });
+  await page.goto('/');
+  const mark = page.getByRole('button', { name: 'Select Hexagon Studio Theatre on map' });
+  await page.getByRole('button', { name: 'Hexagon Studio Theatre', exact: true }).click();
+  await page.getByRole('button', { name: 'Zoom to selected location' }).click();
+  const initial = (await mark.boundingBox())!;
+  await page.getByRole('button', { name: 'Back to all changes' }).click();
+  expect((await mark.boundingBox())!.x).toBeCloseTo(initial.x, 0);
+  await page.setViewportSize({ width: 930, height: 800 });
+  await expect(mark).toBeInViewport();
+  await expect.poll(async () => Math.abs((await mark.boundingBox())!.width - initial.width)).toBeLessThan(2);
+  const attribution = page.getByRole('link', { name: 'OpenStreetMap contributors' });
+  await attribution.click({ trial: true });
+  await page.getByRole('button', { name: 'Show all locations' }).click();
+  await expect.poll(async () => (await mark.boundingBox())!.width).toBeLessThan(initial.width);
+});
