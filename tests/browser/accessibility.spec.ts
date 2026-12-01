@@ -7,7 +7,7 @@ test('keyboard selection preserves focus and announces the selection; evidence a
   await choice.focus(); await page.keyboard.press('Enter');
   await expect(choice).toBeFocused();
   await expect(choice).toHaveAttribute('aria-pressed', 'true');
-  await expect(page.getByRole('status')).toContainText('Selected: Hexagon Studio Theatre');
+  await expect(page.getByRole('status').filter({ hasText: 'Selected:' })).toContainText('Selected: Hexagon Studio Theatre');
   const mapChoice = page.getByRole('button', { name: 'Select Broad Street Mall on map' });
   await mapChoice.focus(); await page.keyboard.press('Space');
   await expect(mapChoice).toBeFocused();

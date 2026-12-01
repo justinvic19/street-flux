@@ -27,6 +27,7 @@ export default function MapView({ entries, observations, meetingLabels, itemLabe
   const mapRef = useRef<L.Map | null>(null);
   const overview = useRef<L.LatLngBounds | null>(null);
   const [candidates, setCandidates] = useState<MapEntry[]>([]);
+  const [streetTilesMissing, setStreetTilesMissing] = useState(false);
   const candidatePanel = useRef<HTMLDivElement>(null);
   useEffect(() => { if (candidates.length) candidatePanel.current?.querySelector('button')?.focus(); }, [candidates]);
   useEffect(() => {
@@ -54,10 +55,29 @@ export default function MapView({ entries, observations, meetingLabels, itemLabe
     map.attributionControl.setPrefix(false);
     const localReference = map.createPane('local-reference');
     localReference.style.zIndex = '190';
-    L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png', {
+    const streetLayer = L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png', {
       attribution: '© <a href="https://www.openstreetmap.org/copyright">OpenStreetMap contributors</a>',
-    }).addTo(map);
+    });
+    const failedTiles = new Map<HTMLImageElement, L.Coords>();
+    let streetStatusFrame = 0;
+    const refreshStreetStatus = () => {
+      cancelAnimationFrame(streetStatusFrame);
+      streetStatusFrame = requestAnimationFrame(() => {
+        const zoom = Math.round(map.getZoom());
+        const view = map.getBounds();
+        const visiblePixels = L.bounds(map.project(view.getNorthWest(), zoom), map.project(view.getSouthEast(), zoom));
+        const tileSize = streetLayer.getTileSize();
+        setStreetTilesMissing([...failedTiles.values()].some(coords => {
+          const topLeft = coords.scaleBy(tileSize);
+          return coords.z === zoom && visiblePixels.overlaps(L.bounds(topLeft, topLeft.add(tileSize)));
+        }));
+      });
+    };
+    streetLayer.on('tileerror', ({ tile, coords }) => { failedTiles.set(tile, coords); refreshStreetStatus(); });
+    streetLayer.on('tileunload', ({ tile }) => { if (failedTiles.delete(tile)) refreshStreetStatus(); });
+    streetLayer.addTo(map);
     map.fitBounds(displayBounds, { padding: [30, 35] });
+    map.on('moveend resize', refreshStreetStatus);
     L.geoJSON(config.reference, { pane: 'local-reference', interactive: false, style: feature => ({ color: '#a4b3b8', weight: feature?.geometry.type === 'LineString' ? 3 : 1.5, fillColor: '#e5e9e7', fillOpacity: 1 }) }).addTo(map);
     // Name each distinct reference feature once; labels describe existing context only.
     const named = new Set<string>();
@@ -122,7 +142,7 @@ export default function MapView({ entries, observations, meetingLabels, itemLabe
       }
     }); observer.observe(host.current!);
     const controls = paths.current;
-    return () => { observer.disconnect(); controls.length = 0; map.remove(); mapRef.current = null; };
+    return () => { observer.disconnect(); controls.length = 0; map.remove(); cancelAnimationFrame(streetStatusFrame); mapRef.current = null; };
   }, [entries, observations, meetingLabels, itemLabels, fixtureLabel, config, onSelect]);
 
   useEffect(() => {
@@ -134,6 +154,7 @@ export default function MapView({ entries, observations, meetingLabels, itemLabe
 
   return <>
     <div className="map-canvas" ref={host} aria-label="Interactive map of indicative locations" />
+    <p className="map-background-status" role="status" aria-label="Street background">{streetTilesMissing ? 'Some street background tiles are unavailable. Proposal marks and the list are still available.' : ''}</p>
     <button className="map-reset" onClick={() => { setCandidates([]); if (overview.current) mapRef.current?.fitBounds(overview.current, { padding: [30, 35] }); }}>Show all locations</button>
     <button className="map-zoom-selection" disabled={!entries.some(entry => entry.id === selectedId && entry.record.geometry) && !observations.some(record => record.id === selectedId && record.match.features.length)} onClick={() => {
       const selected = paths.current.filter(path => path.id === selectedId);
