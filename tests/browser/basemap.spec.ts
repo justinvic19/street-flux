@@ -4,10 +4,10 @@ import type { Page } from '@playwright/test';
 const attribution = 'OpenStreetMap contributors';
 
 // Inspect decoded images by their public source and loaded size, independent of Leaflet markup.
-const loadedStreetTiles = (page: Page) => page.locator('img').evaluateAll(
+const loadedStreetTiles = (page: Page, tileUrl = osmTileUrl) => page.locator('img').evaluateAll(
   (images, pattern) => images.filter(image => new RegExp(pattern).test((image as HTMLImageElement).src) &&
     (image as HTMLImageElement).naturalWidth === 256).length,
-  osmTileUrl.source,
+  tileUrl.source,
 );
 
 test('street context loads behind proposal marks with linked attribution', async ({ page }) => {
@@ -19,6 +19,18 @@ test('street context loads behind proposal marks with linked attribution', async
   await expect(credit).toHaveAttribute('href', 'https://www.openstreetmap.org/copyright');
   await page.getByRole('button', { name: 'Select Broad Street Mall on map' }).click();
   await expect(page.getByRole('region', { name: 'Selected change' }).getByRole('heading', { name: 'Broad Street Mall' })).toBeVisible();
+});
+
+test('street context remains visible when zooming to a proposal', async ({ page }, testInfo) => {
+  await page.goto('/');
+  await expect.poll(() => loadedStreetTiles(page), { timeout: 3000 }).toBeGreaterThan(0);
+  const theatre = page.getByRole('button', { name: 'Select Hexagon Studio Theatre on map' });
+  await theatre.click();
+  await page.getByRole('button', { name: 'Zoom to selected location' }).click();
+  const siteScaleTileUrl = /^https:\/\/tile\.openstreetmap\.org\/19\//;
+  await expect.poll(() => loadedStreetTiles(page, siteScaleTileUrl), { timeout: 3000 }).toBeGreaterThan(0);
+  await expect(theatre).toHaveAttribute('aria-pressed', 'true');
+  await page.locator('.map-frame').screenshot({ path: testInfo.outputPath('site-scale-street-background.png') });
 });
 
 test.describe('partial street tile failure', () => {

@@ -29,6 +29,7 @@ const streetBackgroundMessage = {
 function showStreetBackground(map: L.Map, reportProblem: (problem: StreetBackgroundProblem) => void) {
   const layer = L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png', {
     attribution: '© <a href="https://www.openstreetmap.org/copyright">OpenStreetMap contributors</a>',
+    maxZoom: map.getMaxZoom(),
   });
   type Outcome = 'pending' | 'loaded' | 'failed';
   const tiles = new Map<HTMLImageElement, { coords: L.Coords; outcome: Outcome }>();

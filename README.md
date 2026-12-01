@@ -44,7 +44,7 @@ Run from the repository root. Browser checks use an existing **Google Chrome** i
 | --- | --- |
 | `npm.cmd test` | Catalogue validation and resident exploration through public interfaces. |
 | `npm.cmd run test:browser` | Real map/list selection, keyboard/focus, overlaps, map failure, axe, reflow and screenshots in Chrome, including saved committee observations from deterministic source fixtures. |
-| `npm.cmd run test:built` | After a build, repeat the three-case map/list acceptance test against the actual static output on port 4173. |
+| `npm.cmd run test:built` | After a build, repeat the map/list and street-background browser checks against the actual static output on port 4173. |
 | `npm.cmd run lint` | ESLint and executable dependency rules. |
 | `npm.cmd run typecheck` | Strict TypeScript checking of application, curation, scripts and tests. |
 | `npm.cmd run validate:data` | Structure, evidence/history references, provenance, geometry validity and Reading extract coordinate checks; not source truth. |
