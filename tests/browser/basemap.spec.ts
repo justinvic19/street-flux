@@ -37,3 +37,29 @@ test.describe('partial street tile failure', () => {
     await page.locator('.map-frame').screenshot({ path: testInfo.outputPath('partial-street-background.png') });
   });
 });
+
+test.describe('unavailable street background on a touch device', () => {
+  test.use({ tileMode: 'unavailable', hasTouch: true, isMobile: true, viewport: { width: 320, height: 800 } });
+
+  test('keeps attribution, touch selection and evidence available at 320px with 200% text', async ({ page }, testInfo) => {
+    await page.goto('/');
+    await page.addStyleTag({ content: ':root { font-size: 200%; }' });
+    const status = page.getByRole('status', { name: 'Street background' });
+    await expect(status).toContainText('Street background is unavailable', { timeout: 3000 });
+    expect(await loadedStreetTiles(page)).toBe(0);
+    const credit = page.getByRole('link', { name: attribution });
+    await credit.scrollIntoViewIfNeeded();
+    await expect(credit).toBeInViewport({ ratio: 1 });
+    await expect.poll(() => credit.evaluate(link => Array.from(link.getClientRects()).every(({ x, y, width, height }) =>
+      link.contains(document.elementFromPoint(x + width / 2, y + height / 2)),
+    ))).toBe(true);
+    await page.getByRole('button', { name: 'Select Broad Street Mall on map' }).tap();
+    await expect(page.getByRole('region', { name: 'Selected change' }).getByRole('heading', { name: 'Broad Street Mall' })).toBeVisible();
+    await page.getByRole('button', { name: 'Zoom to selected location' }).tap();
+    await page.getByRole('button', { name: 'Show all locations' }).tap();
+    await expect(page.getByRole('button', { name: 'Select Broad Street Mall on map' })).toHaveAttribute('aria-pressed', 'true');
+    await expect(page.getByRole('link', { name: 'View council invitation', exact: true })).toBeVisible();
+    expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(320);
+    await page.locator('.map-frame').screenshot({ path: testInfo.outputPath('unavailable-street-background-320-200.png') });
+  });
+});
