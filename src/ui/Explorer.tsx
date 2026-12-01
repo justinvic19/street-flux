@@ -1,4 +1,4 @@
-import { Component, lazy, Suspense, useCallback, useMemo, useState } from 'react';
+import { Component, lazy, Suspense, useCallback, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import type { ReactNode } from 'react';
 import { explore, formatDate } from '../exploration';
 import type { Catalogue } from '../catalogue';
@@ -19,8 +19,34 @@ class MapFailure extends Component<{ children: ReactNode }, { failed: boolean }>
 
 export function Explorer({ catalogue, locationId, asOfDate, mapConfig, discovery, discoveryUnavailable }: { catalogue: Catalogue; locationId: string; asOfDate: string; mapConfig: MapConfig; discovery?: DiscoveryDisplay; discoveryUnavailable?: boolean }) {
   const model = useMemo(() => explore(catalogue, { locationId, selectedId: null, asOfDate }), [catalogue, locationId, asOfDate]);
-  const [selectedId, setSelectedId] = useState<string | null>(null);
-  const select = useCallback((id: string) => setSelectedId(id), []);
+  const [panel, setPanel] = useState<{ selectedId: string | null; view: 'list' | 'detail'; open: boolean }>({ selectedId: null, view: 'list', open: true });
+  const { selectedId } = panel;
+  const panelBox = useRef<HTMLDivElement>(null);
+  const panelToggle = useRef<HTMLButtonElement>(null);
+  const listBox = useRef<HTMLElement>(null);
+  const detailBox = useRef<HTMLElement>(null);
+  const focusPanel = useRef(false);
+  const select = useCallback((id: string) => {
+    focusPanel.current = true;
+    setPanel({ selectedId: id, view: 'detail', open: true });
+  }, []);
+  const showList = () => {
+    focusPanel.current = true;
+    setPanel(current => ({ ...current, view: 'list', open: true }));
+  };
+  useLayoutEffect(() => {
+    if (!focusPanel.current) return;
+    focusPanel.current = false;
+    if (!panel.open) {
+      panelToggle.current?.focus({ preventScroll: true });
+    } else if (panel.view === 'detail') {
+      if (panelBox.current) panelBox.current.scrollTop = 0;
+      detailBox.current?.focus();
+    } else {
+      const choice = listBox.current?.querySelector<HTMLButtonElement>('button[aria-pressed="true"]');
+      (choice ?? listBox.current)?.focus();
+    }
+  }, [panel]);
   const selected = model.entries.find(e => e.id === selectedId);
   const agendas = discovery?.agendas ?? noAgendas;
   const history = useMemo(() => exploreAgendaHistory(agendas.flatMap(capture => capture.observations ? [capture.observations] : [])), [agendas]);
@@ -36,22 +62,28 @@ export function Explorer({ catalogue, locationId, asOfDate, mapConfig, discovery
   const selectedDescription = selectedObservation ? describeObservation(selectedObservation) : selectedName;
   if (!model.location) return <main><h1>Location unavailable</h1><p>No catalogue is available for this location.</p></main>;
   return <>
-    <a className="skip-link" href="#changes">Skip to changes</a>
-    <header className="page-header"><div className="brand">STREETFLUX <span> / {model.location.name}</span></div><span className="pilot-tag">LOCAL PILOT</span></header>
+    <a className="skip-link" href="#changes-panel" onClick={event => { event.preventDefault(); showList(); }}>Skip to changes</a>
+    <header className="page-header">
+      <div className="workspace-brand"><span className="brand">STREETFLUX</span><h1>{model.location.name} proposals</h1></div>
+      <p className="coverage">{model.location.coverage}</p>
+      <a href="#agenda-status">Agenda check status</a>
+    </header>
     <main>
-      <section className="introduction" aria-labelledby="page-title">
-        <p className="eyebrow">Familiar places. Possible futures.</p>
-        <h1 id="page-title">See what could change.</h1>
-        <p className="lede">Explore proposals and early ideas for {model.location.name} town centre. Find what is known, what is uncertain, and where your voice can help.</p>
-        <p className="coverage">{model.location.coverage}</p>
-        {discovery && <AgendaCheck discovery={discovery} observationCount={observations.length} applicationCount={history.applications.size} />}
-        {discoveryUnavailable && <p role="status">Saved committee observations are unavailable. Curated places are available below.</p>}
-      </section>
-      <div className="exploration-grid">
-        <section id="changes" aria-labelledby="changes-title" className="change-list">
+      <div className="workspace">
+        <section aria-labelledby="map-title" className="map-section">
+          <h2 id="map-title" className="visually-hidden">Where change is being considered</h2>
+          <div className="map-frame"><MapFailure><Suspense fallback={<p>Loading map… The list is ready to use.</p>}><MapView entries={model.entries} observations={observations} meetingLabels={meetingLabels} itemLabels={itemLabels} fixtureLabel={fixtureLabel} selectedId={selectedId} config={mapConfig} onSelect={select} /></Suspense></MapFailure></div>
+          <p className="map-note">Dashed shapes are approximate locations, not site, demolition or impact boundaries. Numbers match the list. Dark outline = selected. Corridor width is a screen symbol, not an affected area.</p>
+        </section>
+        <button type="button" className="panel-toggle" ref={panelToggle} aria-controls="changes-panel" aria-expanded={panel.open} onClick={() => {
+          focusPanel.current = true;
+          setPanel(current => ({ ...current, open: !current.open }));
+        }}>{panel.open ? 'Close changes panel' : 'Open changes panel'}</button>
+        <div id="changes-panel" className="changes-panel" ref={panelBox} hidden={!panel.open}>
+          {panel.view === 'list' ? <section id="changes" aria-labelledby="changes-title" className="change-list" ref={listBox} tabIndex={-1}>
           <div className="section-heading"><h2 id="changes-title">Choose a change</h2><span>{model.entries.length} {observations.length ? 'curated places' : 'places'}</span></div>
           <ul>{model.entries.map((entry, i) => <li key={entry.id}>
-            <button className={`change-card ${selectedId === entry.id ? 'is-selected' : ''}`} aria-label={entry.name} aria-pressed={selectedId === entry.id} aria-controls="selected-change" onClick={() => select(entry.id)}>
+            <button className={`change-card ${selectedId === entry.id ? 'is-selected' : ''}`} aria-label={entry.name} aria-pressed={selectedId === entry.id} aria-controls="changes-panel" onClick={() => select(entry.id)}>
               <span className="card-heading"><span className="place-number">{i + 1}</span><strong>{entry.name}</strong></span>
               <span className="kind">{entry.kindLabel}</span>
               <span className={`delivery ${entry.deliveryEmphasis ? 'reported' : ''}`}>{entry.deliveryLabel}</span>
@@ -59,29 +91,28 @@ export function Explorer({ catalogue, locationId, asOfDate, mapConfig, discovery
               <span className="geometry-label">{entry.geometryLabel}{selectedId === entry.id ? ' · Selected' : ''}</span>
             </button>
           </li>)}{observations.map((record, i) => <li key={record.id}>
-            <button className={`change-card ${selectedId === record.id ? 'is-selected' : ''}`} aria-label={describeObservation(record)} aria-pressed={selectedId === record.id} aria-controls="selected-change" onClick={() => select(record.id)}>
+            <button className={`change-card ${selectedId === record.id ? 'is-selected' : ''}`} aria-label={describeObservation(record)} aria-pressed={selectedId === record.id} aria-controls="changes-panel" onClick={() => select(record.id)}>
               <span className="card-heading"><span className="place-number">{model.entries.length + i + 1}</span><strong>{observationName(record)}</strong></span>
               <span className="kind">{fixtureLabel ?? "Automatically discovered application observation"}</span>
               <span>Committee meeting {formatDate(record.meetingDate)}{meetingLabels.has(record.id) && ` · ${meetingLabels.get(record.id)}`}{itemLabels.has(record.id) && ` · ${itemLabels.get(record.id)}`}</span>
               <span className="geometry-label">{matchLabel(record)}{selectedId === record.id ? ' · Selected' : ''}</span>
             </button>
           </li>)}</ul>
-          {selectedName && <a className="selected-evidence-link" href="#selected-change">Read {selectedName} evidence ↓</a>}
-        </section>
-        <section aria-labelledby="map-title" className="map-section">
-          <div className="section-heading"><h2 id="map-title">Where change is being considered</h2><span aria-label="North is up">N ↑</span></div>
-          <div className="map-frame"><MapFailure><Suspense fallback={<p>Loading map… The list is ready to use.</p>}><MapView entries={model.entries} observations={observations} meetingLabels={meetingLabels} itemLabels={itemLabels} fixtureLabel={fixtureLabel} selectedId={selectedId} config={mapConfig} onSelect={select} /></Suspense></MapFailure></div>
-          <div className="legend"><span><i className="swatch" />Delivery unverified</span><span><i className="swatch strong" />Work reported (dated)</span>{observations.length > 0 && <span><i className="swatch reference-swatch" />Existing reference from an agenda match</span>}</div>
-          <p className="map-note">Dashed shapes are approximate locations, not site, demolition or impact boundaries. Numbers match the list. Dark outline = selected. Corridor width is a screen symbol, not an affected area.</p>
-          <p className="map-note">Sparse existing-place reference, checked {formatDate(mapConfig.checked)}. No live basemap. <a href={mapConfig.referenceDownload} download="reading-reference.geojson">Reference GeoJSON</a> · <a href={mapConfig.indicativeDownload} download="reading-indicative-geometry.geojson">Indicative GeoJSON</a> · <a href="https://opendatacommons.org/licenses/odbl/1-0/">ODbL 1.0</a></p>
-        </section>
+          </section> : <section id="selected-change" aria-label="Selected change" className="selected-detail" ref={detailBox} tabIndex={-1}>
+            <button type="button" className="panel-back" onClick={showList}>Back to all changes</button>
+            {selected ? <Detail key={selected.id} entry={selected} sources={model.sources} /> : selectedVersions &&
+              <ObservationDetail key={selectedId} versions={selectedVersions} related={relatedObservations} meetingLabels={meetingLabels} onSelect={select} fixture={discovery?.fixture} />}
+          </section>}
+        </div>
       </div>
-      <p className="selection-announcement" role="status" aria-live="polite">{model.entries.length + observations.length} changes. {selectedDescription ? `Selected: ${selectedDescription} · Evidence below.` : 'Select a place to explore its evidence.'}</p>
-      <section id="selected-change" aria-label="Selected change" className="selected-detail">
-        {selected ? <Detail entry={selected} sources={model.sources} /> : selectedVersions
-          ? <ObservationDetail versions={selectedVersions} related={relatedObservations} meetingLabels={meetingLabels} onSelect={select} fixture={discovery?.fixture} />
-          : <div className="empty-detail"><p className="eyebrow">Start with somewhere you know</p><h2>Every possible change has a story.</h2><p>Choose a place from the list or map to explore its evidence, history and official participation routes.</p></div>}
-      </section>
+      <p className="visually-hidden" role="status">{model.entries.length + observations.length} changes. {selectedDescription ? `Selected: ${selectedDescription}.` : 'Select a place to explore its evidence.'}</p>
+      <div className="legend"><span><i className="swatch" />Delivery unverified</span><span><i className="swatch strong" />Work reported (dated)</span>{observations.length > 0 && <span><i className="swatch reference-swatch" />Existing reference from an agenda match</span>}</div>
+      <p className="map-note">Sparse existing-place reference, checked {formatDate(mapConfig.checked)}. <a href={mapConfig.referenceDownload} download="reading-reference.geojson">Reference GeoJSON</a> · <a href={mapConfig.indicativeDownload} download="reading-indicative-geometry.geojson">Indicative GeoJSON</a> · <a href="https://opendatacommons.org/licenses/odbl/1-0/">ODbL 1.0</a></p>
+      <div id="agenda-status" tabIndex={-1}>
+        {discovery && <AgendaCheck discovery={discovery} observationCount={observations.length} applicationCount={history.applications.size} />}
+        {discoveryUnavailable && <p role="status">Saved committee observations are unavailable. Curated places remain available in the changes panel.</p>}
+        {!discovery && !discoveryUnavailable && <p>Loading saved committee check status…</p>}
+      </div>
     </main>
     <footer><strong>StreetFlux</strong><p>Independent, approximate representation. Not an official council service or a prediction of what will happen. Source claims retain their check dates; this page does not provide live status.</p><p>Viewing date: {formatDate(asOfDate)} · StreetFlux collects no comments.</p><a href="/THIRD_PARTY_NOTICES.txt">Software notices</a></footer>
   </>;
@@ -124,7 +155,7 @@ function Detail({ entry, sources }: { entry: Entry; sources: Catalogue['sources'
     </aside></div>
     <section aria-labelledby="sources-title" className="evidence"><h3 id="sources-title">Sources and interpretation</h3><p>Source category: <strong>{r.category.original}</strong>. {r.category.interpretation} {citations(r.category.sources)}</p>
       <ul>{cited.map(s => <li id={`source-${s.id}`} key={s.id}><a href={s.url}>{s.title}</a><p>{s.publisher} · Published/updated: {formatDate(s.published)} · Checked: {formatDate(s.checked)}</p><p>{s.locator}</p><p className="reuse">{s.reuse}</p></li>)}</ul>
-    </section><a href="#changes" className="back-link">Back to all changes ↑</a>
+    </section>
   </>;
 }
 

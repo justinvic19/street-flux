@@ -150,7 +150,6 @@ export function ObservationDetail({ versions, related, meetingLabels, onSelect, 
         </section>
       </details>)}
     </section>}
-    <a href="#changes" className="back-link">Back to all changes ↑</a>
   </>;
 }
 
