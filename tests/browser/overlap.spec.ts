@@ -1,4 +1,4 @@
-import { expect, test } from '@playwright/test';
+import { expect, test } from './browser-test';
 
 test('synthetic overlapping locations offer every candidate and keep fills opaque', async ({ page }) => {
   await page.goto('/tests/browser/fixtures/harness.html');

@@ -1,4 +1,4 @@
-import { expect, test } from '@playwright/test';
+import { expect, test } from './browser-test';
 
 test.beforeEach(async ({ page }) => { await page.clock.setFixedTime(new Date('2026-11-01T12:00:00Z')); });
 

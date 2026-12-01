@@ -1,4 +1,4 @@
-import { expect, test } from '@playwright/test';
+import { expect, test } from './browser-test';
 import AxeBuilder from '@axe-core/playwright';
 
 test('Friar Street distinguishes the corridor and the dated documentary evidence from scheme extent', async ({ page }) => {
