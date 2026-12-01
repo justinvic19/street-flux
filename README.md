@@ -13,7 +13,7 @@ npm.cmd ci --cache .npm-cache
 npm.cmd run dev -- --port 5173 --strictPort
 ```
 
-Open **http://127.0.0.1:5173**. Stop the server with Ctrl+C. The server binds only to loopback. No account, API key, hosted tiles, database or external fetch is needed. The application requires JavaScript; council links navigate to external sources only when selected. No deployment is configured or authorised.
+Open **http://127.0.0.1:5173**. Stop the server with Ctrl+C. The server binds only to loopback. The map browser requests street tiles directly from [OpenStreetMap Standard](https://operations.osmfoundation.org/policies/tiles/) using normal browser caching. No account, API key or database is needed. The application requires JavaScript; council links navigate to external sources only when selected. No deployment is configured or authorised.
 
 ## Check Reading committee agendas
 
@@ -44,7 +44,7 @@ Run from the repository root. Browser checks use an existing **Google Chrome** i
 | --- | --- |
 | `npm.cmd test` | Catalogue validation and resident exploration through public interfaces. |
 | `npm.cmd run test:browser` | Real map/list selection, keyboard/focus, overlaps, map failure, axe, reflow and screenshots in Chrome, including saved committee observations from deterministic source fixtures. |
-| `npm.cmd run test:built` | After a build, repeat the three-case map/list acceptance test against the actual static output on port 4173. |
+| `npm.cmd run test:built` | After a build, repeat the map/list and street-background browser checks against the actual static output on port 4173. |
 | `npm.cmd run lint` | ESLint and executable dependency rules. |
 | `npm.cmd run typecheck` | Strict TypeScript checking of application, curation, scripts and tests. |
 | `npm.cmd run validate:data` | Structure, evidence/history references, provenance, geometry validity and Reading extract coordinate checks; not source truth. |
@@ -53,7 +53,7 @@ Run from the repository root. Browser checks use an existing **Google Chrome** i
 | `npm.cmd run notices` | Regenerate runtime dependency licence texts. |
 | `node scripts/check-dependencies.mjs --probe` | Deliberate forbidden-import probe; **expected exit 1**. Normal lint must pass. |
 
-Date-sensitive browser expectations are fixed at 1 November 2026. Later dates and overlapping/other-authority records are explicitly synthetic. Screenshots/traces are in ignored `test-results/`. Successful presentation checks capture desktop, mobile, site-scale and monochrome views; reflow checks capture 200% text at 320 CSS pixels. These are partial accessibility evidence, not conformance or a substitute for assistive-technology and resident testing.
+Date-sensitive browser expectations are fixed at 1 November 2026. Later dates and overlapping/other-authority records are explicitly synthetic. Automated browser checks intercept OpenStreetMap tile requests before navigation and use synthetic images or errors. Other remote requests are blocked. Screenshots and traces are in ignored `test-results/`. Successful presentation checks capture desktop, mobile, site-scale and monochrome views. Reflow checks capture 200% text at 320 CSS pixels. These are partial accessibility evidence, not conformance or a substitute for assistive-technology and resident testing.
 
 `minimatch` is overridden to 11.0.1 for the lint toolchain's glob-amplification advisory. Recheck the override when updating ESLint/typescript-eslint. No runtime package depends on it.
 

@@ -21,6 +21,50 @@ type Props = { entries: Entry[]; observations: AgendaObservation[]; meetingLabel
 type MapPart = { shape: Point | LineString | Polygon; showLabel: boolean };
 type MapEntry = { id: string; name: string; meetingLabel?: string; fixtureLabel?: string; geometryLabel: string; deliveryEmphasis: boolean; reference: boolean; parts: MapPart[] };
 type Path = { id: string; layer: L.GeoJSON; element: Element };
+type StreetBackgroundProblem = 'partial' | 'unavailable' | null;
+const streetBackgroundMessage = {
+  partial: 'Some street background tiles are unavailable. Proposal marks and the list are still available.',
+  unavailable: 'Street background is unavailable. Proposal marks and the list are still available.',
+};
+
+function showStreetBackground(map: L.Map, reportProblem: (problem: StreetBackgroundProblem) => void) {
+  const layer = L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png', {
+    attribution: '© <a href="https://www.openstreetmap.org/copyright">OpenStreetMap contributors</a>',
+    maxZoom: map.getMaxZoom(),
+  });
+  type Outcome = 'pending' | 'loaded' | 'failed';
+  const tiles = new Map<HTMLImageElement, { coords: L.Coords; outcome: Outcome }>();
+  let frame = 0;
+  const refresh = () => {
+    cancelAnimationFrame(frame);
+    frame = requestAnimationFrame(() => {
+      // Leaflet retains nearby tiles and previous zoom levels. Report the current viewport only.
+      const zoom = Math.round(map.getZoom());
+      const view = map.getBounds();
+      const visiblePixels = L.bounds(map.project(view.getNorthWest(), zoom), map.project(view.getSouthEast(), zoom));
+      const tileSize = layer.getTileSize();
+      const visibleOutcomes = new Set<Outcome>();
+      for (const { coords, outcome } of tiles.values()) {
+        const topLeft = coords.scaleBy(tileSize);
+        if (coords.z === zoom && visiblePixels.overlaps(L.bounds(topLeft, topLeft.add(tileSize)))) visibleOutcomes.add(outcome);
+      }
+      reportProblem(visibleOutcomes.has('failed') ? (visibleOutcomes.size === 1 ? 'unavailable' : 'partial') : null);
+    });
+  };
+  const track = (outcome: Outcome) => ({ tile, coords }: L.TileEvent) => { tiles.set(tile, { coords, outcome }); refresh(); };
+  layer.on('tileloadstart', track('pending'));
+  layer.on('tileload', track('loaded'));
+  layer.on('tileerror', track('failed'));
+  const forgetTile = ({ tile }: L.TileEvent) => { if (tiles.delete(tile)) refresh(); };
+  layer.on('tileabort', forgetTile).on('tileunload', forgetTile);
+  layer.addTo(map);
+  map.on('moveend resize', refresh);
+  return () => {
+    map.off('moveend resize', refresh);
+    layer.remove();
+    cancelAnimationFrame(frame);
+  };
+}
 
 function mapPadding(map: L.Map, panel: HTMLElement | null, horizontal: number, vertical: number) {
   const canvas = map.getContainer().getBoundingClientRect();
@@ -55,6 +99,7 @@ export default function MapView({ entries, observations, meetingLabels, itemLabe
   const overview = useRef<L.LatLngBounds | null>(null);
   const selection = useRef<L.LatLngBounds | null>(null);
   const [candidates, setCandidates] = useState<MapEntry[]>([]);
+  const [streetBackgroundProblem, setStreetBackgroundProblem] = useState<StreetBackgroundProblem>(null);
   const candidatePanel = useRef<HTMLDivElement>(null);
   useEffect(() => { if (candidates.length) candidatePanel.current?.querySelector('button')?.focus(); }, [candidates]);
   useEffect(() => {
@@ -80,9 +125,11 @@ export default function MapView({ entries, observations, meetingLabels, itemLabe
     const map = L.map(host.current!, { zoomControl: true, scrollWheelZoom: false, minZoom: referenceShapes.length ? 11 : 14, maxZoom: 19, zoomSnap: .25, maxBounds: navigationBounds, maxBoundsViscosity: 1, zoomAnimation: false, fadeAnimation: false, trackResize: false, inertia: !window.matchMedia('(prefers-reduced-motion: reduce)').matches });
     mapRef.current = map;
     map.attributionControl.setPrefix(false);
-    map.attributionControl.addAttribution('© <a href="https://www.openstreetmap.org/copyright">OpenStreetMap contributors</a>');
+    const localReference = map.createPane('local-reference');
+    localReference.style.zIndex = '190';
+    const removeStreetBackground = showStreetBackground(map, setStreetBackgroundProblem);
     map.fitBounds(displayBounds, { ...mapPadding(map, panelRef.current, 30, 35), animate: false });
-    L.geoJSON(config.reference, { interactive: false, style: feature => ({ color: '#a4b3b8', weight: feature?.geometry.type === 'LineString' ? 3 : 1.5, fillColor: '#e5e9e7', fillOpacity: 1 }) }).addTo(map);
+    L.geoJSON(config.reference, { pane: 'local-reference', interactive: false, style: feature => ({ color: '#a4b3b8', weight: feature?.geometry.type === 'LineString' ? 3 : 1.5, fillColor: '#e5e9e7', fillOpacity: 1 }) }).addTo(map);
     // Name each distinct reference feature once; labels describe existing context only.
     const named = new Set<string>();
     for (const feature of config.reference.features) {
@@ -91,7 +138,7 @@ export default function MapView({ entries, observations, meetingLabels, itemLabe
       named.add(name);
       const group = L.geoJSON(feature);
       const label = document.createElement('span'); label.textContent = name;
-      L.tooltip({ permanent: true, direction: feature.geometry.type === 'Polygon' ? 'bottom' : 'top', className: 'reference-label' }).setLatLng(group.getBounds().getCenter()).setContent(label).addTo(map);
+      L.tooltip({ pane: 'local-reference', permanent: true, direction: feature.geometry.type === 'Polygon' ? 'bottom' : 'top', className: 'reference-label' }).setLatLng(group.getBounds().getCenter()).setContent(label).addTo(map);
     }
     const intersects = (shape: MapPart['shape'], latlng: L.LatLng) => {
       if (shape.type === 'Polygon') return booleanPointInPolygon([latlng.lng, latlng.lat], shape);
@@ -149,7 +196,7 @@ export default function MapView({ entries, observations, meetingLabels, itemLabe
     observer.observe(host.current!);
     if (panelRef.current) observer.observe(panelRef.current);
     const controls = paths.current;
-    return () => { observer.disconnect(); controls.length = 0; map.remove(); mapRef.current = null; };
+    return () => { observer.disconnect(); controls.length = 0; removeStreetBackground(); map.remove(); mapRef.current = null; };
   }, [entries, observations, meetingLabels, itemLabels, fixtureLabel, config, onSelect, panelRef]);
 
   useEffect(() => {
@@ -163,17 +210,20 @@ export default function MapView({ entries, observations, meetingLabels, itemLabe
   }, [selectedId, panelOpen, entries, observations, meetingLabels, itemLabels, fixtureLabel, config, onSelect, panelRef]);
 
   return <>
-    <div className="map-canvas" ref={host} aria-label="Interactive map of indicative locations" />
-    <button className="map-reset" onClick={() => {
-      setCandidates([]);
-      const map = mapRef.current;
-      if (map && overview.current) map.fitBounds(overview.current, { ...mapPadding(map, panelRef.current, 30, 35), animate: false });
-    }}>Show all locations</button>
-    <button className="map-zoom-selection" disabled={!entries.some(entry => entry.id === selectedId && entry.record.geometry) && !observations.some(record => record.id === selectedId && record.match.features.length)} onClick={() => {
-      setCandidates([]);
-      const map = mapRef.current;
-      if (map && selection.current?.isValid()) map.fitBounds(selection.current, { ...mapPadding(map, panelRef.current, 50, 65), maxZoom: 19, animate: false });
-    }}>Zoom to selected location</button>
+    <div className="map-surface">
+      <div className="map-canvas" ref={host} aria-label="Interactive map of indicative locations" />
+      <button className="map-reset" onClick={() => {
+        setCandidates([]);
+        const map = mapRef.current;
+        if (map && overview.current) map.fitBounds(overview.current, { ...mapPadding(map, panelRef.current, 30, 35), animate: false });
+      }}>Show all locations</button>
+      <button className="map-zoom-selection" disabled={!entries.some(entry => entry.id === selectedId && entry.record.geometry) && !observations.some(record => record.id === selectedId && record.match.features.length)} onClick={() => {
+        setCandidates([]);
+        const map = mapRef.current;
+        if (map && selection.current?.isValid()) map.fitBounds(selection.current, { ...mapPadding(map, panelRef.current, 50, 65), maxZoom: 19, animate: false });
+      }}>Zoom to selected location</button>
+    </div>
+    <p className="map-background-status" role="status" aria-label="Street background">{streetBackgroundProblem ? streetBackgroundMessage[streetBackgroundProblem] : ''}</p>
     {candidates.length > 0 && <div className="overlap-choices" role="region" aria-label="Overlapping locations" ref={candidatePanel}><p>Several approximate locations overlap here. Choose a change:</p>{candidates.map(entry => <button key={entry.id} onClick={() => {
       onSelect(entry.id); setCandidates([]);
     }}>{[entry.name, entry.meetingLabel, entry.fixtureLabel].filter(Boolean).join(' · ')}</button>)}</div>}
