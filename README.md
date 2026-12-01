@@ -13,7 +13,7 @@ npm.cmd ci --cache .npm-cache
 npm.cmd run dev -- --port 5173 --strictPort
 ```
 
-Open **http://127.0.0.1:5173**. Stop the server with Ctrl+C. The server binds only to loopback. No account, API key, hosted tiles, database or external fetch is needed. The application requires JavaScript; council links navigate to external sources only when selected. No deployment is configured or authorised.
+Open **http://127.0.0.1:5173**. Stop the server with Ctrl+C. The server binds only to loopback. The map browser requests street tiles directly from [OpenStreetMap Standard](https://operations.osmfoundation.org/policies/tiles/) using normal browser caching. No account, API key or database is needed. The application requires JavaScript; council links navigate to external sources only when selected. No deployment is configured or authorised.
 
 ## Check Reading committee agendas
 
@@ -53,7 +53,7 @@ Run from the repository root. Browser checks use an existing **Google Chrome** i
 | `npm.cmd run notices` | Regenerate runtime dependency licence texts. |
 | `node scripts/check-dependencies.mjs --probe` | Deliberate forbidden-import probe; **expected exit 1**. Normal lint must pass. |
 
-Date-sensitive browser expectations are fixed at 1 November 2026. Later dates and overlapping/other-authority records are explicitly synthetic. Screenshots/traces are in ignored `test-results/`. Successful presentation checks capture desktop, mobile, site-scale and monochrome views; reflow checks capture 200% text at 320 CSS pixels. These are partial accessibility evidence, not conformance or a substitute for assistive-technology and resident testing.
+Date-sensitive browser expectations are fixed at 1 November 2026. Later dates and overlapping/other-authority records are explicitly synthetic. Automated browser checks intercept OpenStreetMap tile requests before navigation and use synthetic images or errors. Other remote requests are blocked. Screenshots and traces are in ignored `test-results/`. Successful presentation checks capture desktop, mobile, site-scale and monochrome views. Reflow checks capture 200% text at 320 CSS pixels. These are partial accessibility evidence, not conformance or a substitute for assistive-technology and resident testing.
 
 `minimatch` is overridden to 11.0.1 for the lint toolchain's glob-amplification advisory. Recheck the override when updating ESLint/typescript-eslint. No runtime package depends on it.
 

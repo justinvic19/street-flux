@@ -52,9 +52,13 @@ export default function MapView({ entries, observations, meetingLabels, itemLabe
     const map = L.map(host.current!, { zoomControl: true, scrollWheelZoom: false, minZoom: referenceShapes.length ? 11 : 14, maxZoom: 19, zoomSnap: .25, maxBounds: navigationBounds, maxBoundsViscosity: 1, zoomAnimation: false, fadeAnimation: false });
     mapRef.current = map;
     map.attributionControl.setPrefix(false);
-    map.attributionControl.addAttribution('© <a href="https://www.openstreetmap.org/copyright">OpenStreetMap contributors</a>');
+    const localReference = map.createPane('local-reference');
+    localReference.style.zIndex = '190';
+    L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png', {
+      attribution: '© <a href="https://www.openstreetmap.org/copyright">OpenStreetMap contributors</a>',
+    }).addTo(map);
     map.fitBounds(displayBounds, { padding: [30, 35] });
-    L.geoJSON(config.reference, { interactive: false, style: feature => ({ color: '#a4b3b8', weight: feature?.geometry.type === 'LineString' ? 3 : 1.5, fillColor: '#e5e9e7', fillOpacity: 1 }) }).addTo(map);
+    L.geoJSON(config.reference, { pane: 'local-reference', interactive: false, style: feature => ({ color: '#a4b3b8', weight: feature?.geometry.type === 'LineString' ? 3 : 1.5, fillColor: '#e5e9e7', fillOpacity: 1 }) }).addTo(map);
     // Name each distinct reference feature once; labels describe existing context only.
     const named = new Set<string>();
     for (const feature of config.reference.features) {
@@ -63,7 +67,7 @@ export default function MapView({ entries, observations, meetingLabels, itemLabe
       named.add(name);
       const group = L.geoJSON(feature);
       const label = document.createElement('span'); label.textContent = name;
-      L.tooltip({ permanent: true, direction: feature.geometry.type === 'Polygon' ? 'bottom' : 'top', className: 'reference-label' }).setLatLng(group.getBounds().getCenter()).setContent(label).addTo(map);
+      L.tooltip({ pane: 'local-reference', permanent: true, direction: feature.geometry.type === 'Polygon' ? 'bottom' : 'top', className: 'reference-label' }).setLatLng(group.getBounds().getCenter()).setContent(label).addTo(map);
     }
     const intersects = (shape: MapPart['shape'], latlng: L.LatLng) => {
       if (shape.type === 'Polygon') return booleanPointInPolygon([latlng.lng, latlng.lat], shape);
