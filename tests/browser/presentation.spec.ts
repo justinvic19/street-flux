@@ -1,4 +1,4 @@
-import { expect, test } from '@playwright/test';
+import { expect, osmTileUrl, test } from './browser-test';
 
 test.beforeEach(async ({ page }) => { await page.clock.setFixedTime(new Date('2026-11-01T12:00:00Z')); });
 
@@ -7,7 +7,11 @@ test('local map overview, site scale, narrow layout and colour-independent prese
   const remote: string[] = [];
   page.on('pageerror', error => errors.push(error.message));
   const localOrigin = new URL(baseURL!).origin;
-  page.on('request', request => { if (!request.url().startsWith('data:') && new URL(request.url()).origin !== localOrigin) remote.push(request.url()); });
+  page.on('request', request => {
+    const url = request.url();
+    if (!url.startsWith('data:') && new URL(url).origin !== localOrigin &&
+        !(osmTileUrl.test(url) && request.resourceType() === 'image')) remote.push(url);
+  });
   await page.setViewportSize({ width: 1440, height: 1080 });
   await page.emulateMedia({ reducedMotion: 'reduce' });
   await page.goto('/');

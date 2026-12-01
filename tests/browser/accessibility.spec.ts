@@ -1,4 +1,4 @@
-import { expect, test } from '@playwright/test';
+import { expect, test } from './browser-test';
 import AxeBuilder from '@axe-core/playwright';
 
 test('keyboard selection preserves focus and announces the selection; evidence and participation pass axe', async ({ page }) => {

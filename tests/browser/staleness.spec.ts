@@ -1,4 +1,4 @@
-import { expect, test } from '@playwright/test';
+import { expect, test } from './browser-test';
 
 test('past theatre target retains its dated report without implying current construction', async ({ page }) => {
   await page.clock.setFixedTime(new Date('2028-01-01T12:00:00Z'));

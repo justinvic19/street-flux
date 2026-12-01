@@ -1,4 +1,4 @@
-import { expect, test } from '@playwright/test';
+import { expect, test } from './browser-test';
 
 test('reference labels stay visually neutral and resizing retains all three approximate locations', async ({ page }) => {
   await page.goto('/');
