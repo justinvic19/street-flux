@@ -9,6 +9,7 @@ export type Job = Project & { contextRoot: string; configFile: string };
 export type State = {
   armed: boolean; paused: boolean; phase: string; job?: Job; control?: number;
   attempt?: string; model?: string; sessionId?: string; sessionFilePath?: string;
+  recoveryAttempt?: string;
   nextCheckAt?: number | null; reason?: string; lastError?: string;
   delivery?: { branch: string; commit: string; logFilePath?: string };
 };

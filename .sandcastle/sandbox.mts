@@ -1,13 +1,16 @@
 import { createWorktree, codex, transferCodexSession, type Sandbox } from '@ai-hero/sandcastle';
 import { docker } from '@ai-hero/sandcastle/sandboxes/docker';
 import { parse } from 'smol-toml';
-import { readFile, writeFile, mkdir, access, mkdtemp } from 'node:fs/promises';
+import { createReadStream } from 'node:fs';
+import { readFile, writeFile, mkdir, access, lstat, mkdtemp, readdir, readlink, realpath, rename } from 'node:fs/promises';
 import { createHash } from 'node:crypto';
-import { execFile } from 'node:child_process';
+import { execFile, spawn } from 'node:child_process';
+import { once } from 'node:events';
 import { promisify } from 'node:util';
 import { homedir } from 'node:os';
-import { join, basename } from 'node:path';
+import { join, basename, dirname, relative, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { isDeepStrictEqual } from 'node:util';
 import { assess, readQuota } from './quota.mts';
 import { retainWorkerLock, type Job } from './state.mts';
 import { assertCurrentProject, projectInstructions, readContextFile } from './project.mts';
@@ -23,6 +26,7 @@ export type ContextSnapshot = {
   roles: Record<keyof Job['roles'], { name: string; contents: string; selected: Role }>;
 };
 export class SandboxSafetyError extends Error {}
+export class RecoveryError extends Error {}
 export type Receipt = { ready: boolean; fingerprint: string; checkedAt: string; branch: string; checks: Record<string, unknown>; sessionId?: string; preservedWorktreePath?: string };
 
 async function host(command: string, args: string[]) {
@@ -73,7 +77,103 @@ export function completionCommit(stdout: string, branch: string) {
   const fields = (stdout.trim().split('\n').at(-1) ?? '').split(' ');
   return fields.length === 3 && fields[0] === 'AFK_READY_FOR_HUMAN' && fields[1] === branch && /^[a-f0-9]{40}$/.test(fields[2]) ? fields[2] : undefined;
 }
-async function open(job: Job, directory: string, branch: string, snapshot: ContextSnapshot, failSetup = false) {
+function workspacePath(job: Job, directory: string) {
+  return join(directory, 'workspaces', `${job.id}-${job.spec}`);
+}
+async function fileDigest(path: string) {
+  const item = await lstat(path);
+  const hash = createHash('sha256');
+  if (item.isSymbolicLink()) return 'link:' + hash.update(await readlink(path)).digest('hex');
+  if (!item.isFile()) throw new RecoveryError(`Cannot checkpoint non-file evidence at ${path}.`);
+  for await (const chunk of createReadStream(path)) hash.update(chunk);
+  return hash.digest('hex');
+}
+async function diffDigest(path: string, ...args: string[]) {
+  const child = spawn('git', ['diff', '--binary', '--no-ext-diff', '--no-textconv', ...args], { cwd: path, stdio: ['ignore', 'pipe', 'ignore'], signal: AbortSignal.timeout(30000) });
+  const hash = createHash('sha256');
+  const [[code]] = await Promise.all([
+    once(child, 'close'),
+    (async () => { for await (const chunk of child.stdout) hash.update(chunk); })(),
+  ]);
+  if (code !== 0) throw new RecoveryError(`Could not checkpoint the Git diff at ${path}; inspect the worktree.`);
+  return hash.digest('hex');
+}
+async function worktreeDigest(path: string) {
+  const [staged, unstaged, untracked] = await Promise.all([
+    diffDigest(path, '--cached'),
+    diffDigest(path),
+    host('git', ['-C', path, 'ls-files', '--others', '--exclude-standard', '-z']),
+  ]);
+  const files = [];
+  for (const name of untracked.split('\0').filter(Boolean)) files.push([name, await fileDigest(join(path, name))]);
+  return createHash('sha256').update(JSON.stringify([staged, unstaged, files])).digest('hex');
+}
+async function registeredWorktrees() {
+  const list = await host('git', ['worktree', 'list', '--porcelain', '-z']);
+  return list.split('\0\0').filter(entry => entry.startsWith('worktree ')).map(entry => {
+    const [location, head, ...fields] = entry.split('\0');
+    return { path: location.slice('worktree '.length), head: head.slice('HEAD '.length),
+      branch: fields.find(field => field.startsWith('branch '))?.slice('branch '.length) ?? null,
+      missing: fields.some(field => field.startsWith('prunable')) };
+  });
+}
+async function closeWorktree(path: string) {
+  try {
+    const dirty = await host('git', ['-C', path, 'status', '--porcelain', '--untracked-files=all']);
+    if (dirty) return { preservedWorktreePath: path };
+    // Git must check cleanliness again before removal. The SDK's close uses --force.
+    await host('git', ['worktree', 'remove', path]);
+    return {};
+  } catch (error) {
+    throw new RecoveryError(`Cannot safely close integration worktree at ${path}; inspect its Git status and preserve its changes.`, { cause: error });
+  }
+}
+async function durableWork(job: Job, directory: string, preservedWorktreePath: string | null, before?: Set<string>) {
+  const workspace = workspacePath(job, directory);
+  const evidence = join(workspace, 'evidence');
+  const artifacts = [];
+  for (const item of await readdir(evidence, { recursive: true, withFileTypes: true })) {
+    if (item.isDirectory()) continue;
+    const path = join(item.parentPath, item.name);
+    if (!item.isFile()) throw new RecoveryError(`Save checkpoint evidence as a regular file at ${path}.`);
+    artifacts.push([relative(evidence, path), await fileDigest(path)]);
+  }
+  const worktrees = await registeredWorktrees();
+  const workers = [];
+  for (const { path, head, branch, missing } of worktrees) {
+    if (path.startsWith(join(workspace, 'workers') + sep)) {
+      if (missing) throw new RecoveryError(`Registered worktree is missing at ${path}; inspect its branch and evidence before continuing.`);
+      workers.push({ path, head, branch, digest: await worktreeDigest(path) });
+    } else if (before && !before.has(path) && path !== preservedWorktreePath) {
+      throw new RecoveryError(`This attempt registered a worktree outside its durable worker directory at ${path}. Inspect its branch and evidence.`);
+    }
+  }
+  const head = await host('git', ['rev-parse', 'refs/heads/' + job.branch]);
+  if (preservedWorktreePath !== null && !worktrees.some(entry => entry.path === preservedWorktreePath && entry.branch === 'refs/heads/' + job.branch && entry.head === head && !entry.missing)) throw new RecoveryError('The retained integration worktree does not identify the approved branch and revision; inspect it before continuing.');
+  const integration = preservedWorktreePath === null ? null : await worktreeDigest(preservedWorktreePath);
+  return { head, integration, workers, artifacts: artifacts.sort() };
+}
+export async function recoveryCheckpoint(job: Job, directory: string, attempt: string) {
+  try {
+    const checkpoint = JSON.parse(await readFile(join(directory, 'checkpoint.json'), 'utf8'));
+    if (checkpoint.attempt !== attempt || !isDeepStrictEqual(checkpoint.job, job) || !Number.isFinite(Date.parse(checkpoint.closedAt))) throw new Error('Checkpoint does not match the stopped attempt and approved job.');
+    const { sessionId, sessionFilePath, preservedWorktreePath } = checkpoint;
+    if (typeof sessionId !== 'string' || !/^[a-zA-Z0-9-]+$/.test(sessionId) || typeof sessionFilePath !== 'string' || !basename(sessionFilePath).endsWith(`-${sessionId}.jsonl`)) throw new Error('A captured session matching the stopped attempt is missing.');
+    const sessions = await realpath(join(directory, 'sessions'));
+    const session = await realpath(sessionFilePath);
+    const matches = (await readdir(sessions, { recursive: true, withFileTypes: true })).filter(item => item.name.startsWith('rollout-') && item.name.endsWith(`-${sessionId}.jsonl`));
+    if (matches.length !== 1 || !matches[0].isFile() || join(matches[0].parentPath, matches[0].name) !== session) throw new Error('Captured session is missing or ambiguous in the private session store.');
+    const transcript = await readFile(sessionFilePath, 'utf8');
+    if (JSON.parse(transcript.split('\n', 1)[0]).payload?.id !== sessionId) throw new Error('Captured session identity does not match the checkpoint.');
+    if (createHash('sha256').update(transcript).digest('hex') !== checkpoint.sessionDigest) throw new Error('Captured session changed after the checkpoint.');
+    if (preservedWorktreePath !== null && (typeof preservedWorktreePath !== 'string' || !(await realpath(preservedWorktreePath)).startsWith(await realpath(join(repoRoot, '.sandcastle', 'worktrees')) + sep))) throw new Error('Preserved integration worktree is missing or outside the managed worktrees.');
+    if (!isDeepStrictEqual(checkpoint.work, await durableWork(job, directory, preservedWorktreePath))) throw new Error('Saved branch, worktree or evidence changed after the checkpoint.');
+    return { sessionId: sessionId as string, preservedWorktreePath: preservedWorktreePath as string | null, work: checkpoint.work as Awaited<ReturnType<typeof durableWork>> };
+  } catch (error) {
+    throw new RecoveryError(`Recovery checkpoint requires inspection: ${(error as Error).message}`, { cause: error });
+  }
+}
+async function open(job: Job, directory: string, branch: string, snapshot: ContextSnapshot, failSetup = false, recovery?: Awaited<ReturnType<typeof recoveryCheckpoint>>) {
   if (process.platform === 'win32') throw new Error('Run Sandcastle inside WSL2; native Windows drive-letter mounts are incompatible with this pinned SDK.');
   const remote = await host('git', ['remote', 'get-url', 'origin']);
   const repository = /^(?:https:\/\/github\.com\/|git@github\.com:)([^/]+\/[^/]+?)(?:\.git)?$/.exec(remote)?.[1];
@@ -82,6 +182,8 @@ async function open(job: Job, directory: string, branch: string, snapshot: Conte
   const auth = join(process.env.AFK_HOST_CODEX_HOME ?? process.env.STREETFLUX_HOST_CODEX_HOME ?? join(homedir(), '.codex'), 'auth.json');
   await access(auth);
   const context = await mkdtemp(join(directory, `context-${job.id}-`));
+  const workspace = workspacePath(job, directory);
+  await mkdir(join(workspace, 'evidence'), { recursive: true, mode: 0o700 });
   for (const item of Object.values(snapshot.roles)) await writeFile(join(context, `${item.name}.toml`), item.contents);
   await writeFile(join(context, 'model-routing.md'), snapshot.routing);
   await writeFile(join(context, 'project-instructions.md'), snapshot.instructions);
@@ -91,24 +193,27 @@ async function open(job: Job, directory: string, branch: string, snapshot: Conte
   const worktree = await createWorktree({ branchStrategy: { type: 'branch', branch, baseBranch: job.base }, cwd: repoRoot });
   try {
     await host('git', ['-C', worktree.worktreePath, 'merge-base', '--is-ancestor', job.base, 'HEAD']);
-  } catch (error) { await worktree.close(); throw new Error('Work branch does not preserve the approved base.', { cause: error }); }
+  } catch (error) { await closeWorktree(worktree.worktreePath); throw new Error('Work branch does not preserve the approved base.', { cause: error }); }
+  if (recovery && ((recovery.preservedWorktreePath && worktree.worktreePath !== recovery.preservedWorktreePath) ||
+    (await host('git', ['-C', worktree.worktreePath, 'rev-parse', 'HEAD'])) !== recovery.work.head)) {
+    throw new RecoveryError('Opened integration worktree does not match the checkpoint; inspect the saved branch before continuing.');
+  }
   let sandbox: Sandbox;
   try { sandbox = await worktree.createSandbox({
     sandbox: docker({ imageName: snapshot.imageId, containerUid: 1000, containerGid: 1000,
-      mounts: [{ hostPath: auth, sandboxPath: '/home/agent/host-auth.json', readonly: true }, { hostPath: context, sandboxPath: '/home/agent/afk-context', readonly: true }],
-      env: { GH_TOKEN: token, OPENAI_API_KEY: '', OPENAI_KEY: '' }, cpus: 6, memory: '8g', pidsLimit: 1024 }),
+      mounts: [{ hostPath: auth, sandboxPath: '/home/agent/host-auth.json', readonly: true }, { hostPath: context, sandboxPath: '/home/agent/afk-context', readonly: true }, { hostPath: workspace, sandboxPath: workspace }],
+      env: { GH_TOKEN: token, OPENAI_API_KEY: '', OPENAI_KEY: '', AFK_WORKSPACE: workspace }, cpus: 6, memory: '8g', pidsLimit: 1024 }),
     hooks: { sandbox: { onSandboxReady: [
-      { command: 'mkdir -p "$HOME/.codex/agents" && install -m 600 /home/agent/host-auth.json "$HOME/.codex/auth.json" && cp /home/agent/afk-context/*.toml "$HOME/.codex/agents/" && printf "%s\\n" "For authorised task routing, read /home/agent/afk-context/model-routing.md. Read /home/agent/afk-context/project-instructions.md. Follow project AGENTS.md and unchanged upstream skills. Human acceptance before main merge is required." > "$HOME/.codex/AGENTS.md"' + (failSetup ? ' && false' : '') },
+      { command: 'test -w "$AFK_WORKSPACE/evidence" && mkdir -p "$HOME/.codex/agents" && install -m 600 /home/agent/host-auth.json "$HOME/.codex/auth.json" && cp /home/agent/afk-context/*.toml "$HOME/.codex/agents/" && printf "%s\\n" "For authorised task routing, read /home/agent/afk-context/model-routing.md. Read /home/agent/afk-context/project-instructions.md. Follow project AGENTS.md and unchanged upstream skills. Human acceptance before main merge is required. Put subordinate worktrees under \$AFK_WORKSPACE and save verification and review evidence in \$AFK_WORKSPACE/evidence." > "$HOME/.codex/AGENTS.md"' + (failSetup ? ' && false' : '') },
     ] } },
-  }); } catch (error) { await noActiveSandbox(job, undefined, snapshot.imageId); await worktree.close(); throw error; }
+  }); } catch (error) { await noActiveSandbox(job, undefined, snapshot.imageId); await closeWorktree(worktree.worktreePath); throw error; }
   const closeSandbox = sandbox.close.bind(sandbox);
   sandbox.close = async () => {
     let failure: unknown;
     try { await closeSandbox(); } catch (error) { failure = error; }
     await noActiveSandbox(job, sandbox.sandboxId, snapshot.imageId);
-    const result = await worktree.close();
     if (failure) throw failure;
-    return result;
+    return closeWorktree(worktree.worktreePath);
   };
   await writeFile(join(directory, 'active-sandbox.json'), JSON.stringify({ id: sandbox.sandboxId, branch, worktreePath: sandbox.worktreePath, ownerPid: process.pid }, null, 2), { mode: 0o600 });
   return sandbox;
@@ -149,14 +254,16 @@ function provider(selected: Role, directory: string, onSession?: (id: string) =>
 }
 async function captureInterrupted(sandbox: Sandbox, directory: string, id: string) {
   if (!/^[a-zA-Z0-9-]+$/.test(id)) throw new Error('Invalid captured session identity.');
+  const sandboxSessions = '/home/agent/.codex/sessions/';
   const found = await sandbox.exec(`find "$HOME/.codex/sessions" -type f -name ${quote(`rollout-*-${id}.jsonl`)} -print -quit`);
   const source = found.stdout.trim();
-  if (found.exitCode || !source.startsWith('/home/agent/.codex/sessions/') || source.includes('\n')) throw new Error('Interrupted conversation is unavailable; preserved work requires a fresh handoff.');
+  const relative = source.slice(sandboxSessions.length);
+  if (found.exitCode || !source.startsWith(sandboxSessions) || !/^\d{4}\/\d{2}\/\d{2}\/rollout-[A-Za-z0-9-]+\.jsonl$/.test(relative)) throw new Error('Interrupted conversation is unavailable; inspect the preserved work and session store.');
   const content = await sandbox.exec(`cat ${quote(source)}`);
   if (content.exitCode) throw new Error('Cannot read interrupted conversation.');
   const cwd = (await sandbox.exec('pwd')).stdout.trim();
-  const target = join(directory, 'sessions', basename(source));
-  await mkdir(join(directory, 'sessions'), { recursive: true });
+  const target = join(directory, 'sessions', relative);
+  await mkdir(dirname(target), { recursive: true, mode: 0o700 });
   await writeFile(target, transferCodexSession(content.stdout, cwd, repoRoot), { mode: 0o600 });
   return target;
 }
@@ -262,8 +369,9 @@ export async function probe(job: Job, directory: string, signal: AbortSignal, re
   } finally { if (!closed) await sandbox.close(); }
 }
 
-export async function runJob(job: Job, directory: string, signal: AbortSignal, snapshot: ContextSnapshot, resumeSession?: string) {
-  const sandbox = await open(job, directory, job.branch, snapshot);
+export async function runJob(job: Job, directory: string, signal: AbortSignal, snapshot: ContextSnapshot, attempt: string, recovery?: Awaited<ReturnType<typeof recoveryCheckpoint>>) {
+  const before = new Set((await registeredWorktrees()).map(entry => entry.path));
+  const sandbox = await open(job, directory, job.branch, snapshot, false, recovery);
   let observedSession: string | undefined;
   let capturedSession: string | undefined;
   try {
@@ -273,8 +381,8 @@ export async function runJob(job: Job, directory: string, signal: AbortSignal, s
     await checked(sandbox, directory, 'job-install', job.verification.install.command, job.verification.install.timeoutSeconds * 1000);
     signal.throwIfAborted();
     const selected = snapshot.roles.implementer.selected;
-    const result = await sandbox.run({ agent: provider(selected, directory, id => { observedSession = id; }), maxIterations: 1, signal, ...(resumeSession ? { resumeSession } : {}), logging: { type: 'file', path: join(directory, `job-${Date.now()}.log`) },
-      prompt: `Use the installed $mattpocock-skills:implement-spec to implement only https://github.com/${job.repository}/issues/${job.spec} and its approved tickets ${job.tickets.map(number => `#${number}`).join(", ")}. Preserve existing approved work at ${job.base}; do not repeat completed tickets or reset preserved changes. Continue the dependency frontier using GitHub native dependencies. Follow project AGENTS.md and /home/agent/afk-context/model-routing.md, unchanged upstream TDD and fresh independent Standards/Spec review. The project verification commands are ${JSON.stringify(job.verification.checks)}. Run relevant checks during implementation; the controller will also run these configured checks on any final candidate before offering acceptance. Use ${job.branch} as the existing integration branch, with implementers in separate worktrees as the upstream skill requires. Return to that integration branch before finishing. Use experiment branches and local integration only. Read /home/agent/afk-context/project-instructions.md for project-specific constraints. Project configuration and instructions do not waive TDD, required independent reviews, explicit pauses, approved scope or human acceptance. No push, main changes, deployment, paid fallback or reset redemption. If recovering without captured conversation, inspect the preserved branch/diff and actual verification artifacts before continuing; do not start over. Stop for a consequential unresolved decision or once the scope is ready for human acceptance. End with the exact final line AFK_READY_FOR_HUMAN ${job.branch} FULL_40_CHARACTER_COMMIT_SHA only when the full approved scope has been verified and independently reviewed; otherwise explain the blocker. Completion wording alone is not human acceptance.` });
+    const result = await sandbox.run({ agent: provider(selected, directory, id => { observedSession = id; }), maxIterations: 1, signal, ...(recovery ? { resumeSession: recovery.sessionId } : {}), logging: { type: 'file', path: join(directory, `job-${Date.now()}.log`) },
+      prompt: `Use the installed $mattpocock-skills:implement-spec to implement only https://github.com/${job.repository}/issues/${job.spec} and its approved tickets ${job.tickets.map(number => `#${number}`).join(", ")}. Preserve existing approved work at ${job.base}; do not repeat completed tickets or reset preserved changes. Continue the dependency frontier using GitHub native dependencies. Follow project AGENTS.md and /home/agent/afk-context/model-routing.md, unchanged upstream TDD and fresh independent Standards/Spec review. The project verification commands are ${JSON.stringify(job.verification.checks)}. Run relevant checks during implementation; the controller will also run these configured checks on any final candidate before offering acceptance. Use ${job.branch} as the existing integration branch, with implementers in separate worktrees under "${workspacePath(job, directory)}/workers". Save durable verification and review evidence under "${workspacePath(job, directory)}/evidence". Pass these paths to every subordinate. On recovery, inspect existing worktree status, branch revisions and evidence before assigning work. Reuse intact worktrees and their branches; stop and report missing expected work or evidence. Return to the integration branch before finishing. Use experiment branches and local integration only. Read /home/agent/afk-context/project-instructions.md for project-specific constraints. Project configuration and instructions do not waive TDD, required independent reviews, explicit pauses, approved scope or human acceptance. No push, main changes, deployment, paid fallback or reset redemption. Stop for a consequential unresolved decision or once the scope is ready for human acceptance. End with the exact final line AFK_READY_FOR_HUMAN ${job.branch} FULL_40_CHARACTER_COMMIT_SHA only when the full approved scope has been verified and independently reviewed; otherwise explain the blocker. Completion wording alone is not human acceptance.` });
     capturedSession = result.iterations.at(-1)?.sessionFilePath;
     const actualBranch = await sandbox.exec('git branch --show-current');
     if (actualBranch.exitCode !== 0 || actualBranch.stdout.trim() !== job.branch) throw new Error('Upstream returned on a different integration branch; inspect its preserved work before accepting.');
@@ -284,9 +392,14 @@ export async function runJob(job: Job, directory: string, signal: AbortSignal, s
   } finally {
     if (observedSession && !capturedSession) {
       try { capturedSession = await captureInterrupted(sandbox, directory, observedSession); }
-      catch { /* Named branch/dirty worktree remains the recovery source when capture is unavailable. */ }
+      catch { /* An incomplete checkpoint requires human inspection before dispatch. */ }
     }
     const closed = await sandbox.close();
-    await writeFile(join(directory, 'checkpoint.json'), JSON.stringify({ job, sessionId: observedSession ?? null, sessionFilePath: capturedSession ?? null, closedAt: new Date().toISOString(), preservedWorktreePath: closed.preservedWorktreePath ?? null }, null, 2), { mode: 0o600 });
+    const preservedWorktreePath = closed.preservedWorktreePath ?? null;
+    const work = await durableWork(job, directory, preservedWorktreePath, before);
+    const sessionDigest = capturedSession ? await fileDigest(capturedSession) : null;
+    const temporary = join(directory, `checkpoint-${attempt}.tmp`);
+    await writeFile(temporary, JSON.stringify({ job, attempt, work, sessionId: observedSession ?? null, sessionFilePath: capturedSession ?? null, sessionDigest, closedAt: new Date().toISOString(), preservedWorktreePath }, null, 2), { flag: 'wx', mode: 0o600 });
+    await rename(temporary, join(directory, 'checkpoint.json'));
   }
 }
