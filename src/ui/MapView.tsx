@@ -17,7 +17,7 @@ export type MapConfig = {
   labelDirections?: { [id: string]: 'left' | 'right' | 'top' | 'bottom' };
   referenceLabels?: string[];
 };
-type Props = { entries: Entry[]; observations: AgendaObservation[]; meetingLabels: ReadonlyMap<string, string>; itemLabels: ReadonlyMap<string, string>; fixtureLabel?: string; selectedId: string | null; panelOpen: boolean; panelRef: RefObject<HTMLDivElement | null>; config: MapConfig; onSelect: (id: string) => void };
+type Props = { entries: Entry[]; observations: AgendaObservation[]; meetingLabels: ReadonlyMap<string, string>; itemLabels: ReadonlyMap<string, string>; fixtureLabel?: string; selectedChange: { id: string } | null; panelOpen: boolean; panelRef: RefObject<HTMLDivElement | null>; config: MapConfig; onSelect: (id: string) => void };
 type MapPart = { shape: Point | LineString | Polygon; showLabel: boolean };
 type MapEntry = { id: string; name: string; meetingLabel?: string; fixtureLabel?: string; geometryLabel: string; deliveryEmphasis: boolean; reference: boolean; parts: MapPart[] };
 type Path = { id: string; layer: L.GeoJSON; element: Element };
@@ -66,25 +66,29 @@ function showStreetBackground(map: L.Map, reportProblem: (problem: StreetBackgro
   };
 }
 
-function mapPadding(map: L.Map, panel: HTMLElement | null, horizontal: number, vertical: number) {
+function panelObstruction(map: L.Map, panel: HTMLElement | null) {
   const canvas = map.getContainer().getBoundingClientRect();
   const obstruction = panel?.getBoundingClientRect();
-  const paddingTopLeft = L.point(horizontal, vertical);
-  const paddingBottomRight = L.point(horizontal, vertical);
-  if (obstruction?.width && obstruction.top < canvas.bottom && obstruction.bottom > canvas.top) {
-    paddingBottomRight.x += Math.max(0, canvas.right - obstruction.left);
-  }
-  return { paddingTopLeft, paddingBottomRight };
+  if (!obstruction?.width || obstruction.top >= canvas.bottom || obstruction.bottom <= canvas.top) return L.point(0, 0);
+
+  // The phone sheet spans the canvas; the desktop panel sits against its right edge.
+  if (obstruction.width >= canvas.width) return L.point(0, canvas.bottom - obstruction.top);
+  return L.point(panel?.dataset.open === 'true' ? Math.max(0, canvas.right - obstruction.left) : 0, 0);
 }
 
-function reservePanelSpace(map: L.Map, navigation: L.LatLngBounds, panelWidth: number, zoom: number) {
-  if (panelWidth <= 0) return;
-  // Leaflet limits the whole canvas. Allow room on the east for the covered portion.
-  const corner = navigation.getNorthEast();
-  const east = map.unproject(map.project(corner, zoom).add([panelWidth, 0]), zoom);
-  const maxBounds = map.options.maxBounds;
-  if (!(maxBounds instanceof L.LatLngBounds) || east.lng > maxBounds.getEast()) {
-    map.setMaxBounds(L.latLngBounds(navigation.getSouthWest(), east));
+function mapPadding(map: L.Map, panel: HTMLElement | null, horizontal: number, vertical: number) {
+  const paddingTopLeft = L.point(horizontal, vertical);
+  return { paddingTopLeft, paddingBottomRight: paddingTopLeft.add(panelObstruction(map, panel)) };
+}
+
+function reservePanelSpace(map: L.Map, navigation: L.LatLngBounds, obstruction: L.Point, zoom: number) {
+  if (!obstruction.x && !obstruction.y) return;
+  // Leaflet checks the whole canvas against maxBounds, including the area behind the panel.
+  const corner = map.project(navigation.getSouthEast(), zoom).add(obstruction);
+  const { lat, lng } = map.unproject(corner, zoom);
+  const current = map.options.maxBounds;
+  if (current instanceof L.LatLngBounds && (lng > current.getEast() || lat < current.getSouth())) {
+    map.setMaxBounds(L.latLngBounds(current.getNorthWest(), [Math.min(lat, current.getSouth()), Math.max(lng, current.getEast())]));
   }
 }
 
@@ -103,7 +107,9 @@ function panMarkIntoView(map: L.Map, panel: HTMLElement | null, bounds: L.LatLng
   if (offset.x || offset.y) map.panBy(offset, { animate: false });
 }
 
-export default function MapView({ entries, observations, meetingLabels, itemLabels, fixtureLabel, selectedId, panelOpen, panelRef, config, onSelect }: Props) {
+export default function MapView({ entries, observations, meetingLabels, itemLabels, fixtureLabel, selectedChange, panelOpen, panelRef, config, onSelect }: Props) {
+  const selectedId = selectedChange?.id;
+  const previousSelection = useRef<Props['selectedChange']>(null);
   const host = useRef<HTMLDivElement>(null);
   const paths = useRef<Path[]>([]);
   const mapRef = useRef<L.Map | null>(null);
@@ -143,7 +149,7 @@ export default function MapView({ entries, observations, meetingLabels, itemLabe
     const removeStreetBackground = showStreetBackground(map, setStreetBackgroundProblem);
     const openingPadding = mapPadding(map, panelRef.current, 30, 35);
     const openingZoom = map.getBoundsZoom(displayBounds, false, openingPadding.paddingTopLeft.add(openingPadding.paddingBottomRight));
-    reservePanelSpace(map, navigationBounds, openingPadding.paddingBottomRight.x - 30, openingZoom);
+    reservePanelSpace(map, navigationBounds, panelObstruction(map, panelRef.current), openingZoom);
     map.fitBounds(displayBounds, { ...openingPadding, animate: false });
     L.geoJSON(config.reference, { pane: 'local-reference', interactive: false, style: feature => ({ color: '#a4b3b8', weight: feature?.geometry.type === 'LineString' ? 3 : 1.5, fillColor: '#e5e9e7', fillOpacity: 1 }) }).addTo(map);
     // Name each distinct reference feature once; labels describe existing context only.
@@ -201,26 +207,30 @@ export default function MapView({ entries, observations, meetingLabels, itemLabe
         paths.current.push({ id: entry.id, layer, element });
       });
     }
-    let previousPanelWidth = openingPadding.paddingBottomRight.x - 30;
+    let previousObstruction = panelObstruction(map, panelRef.current);
     const observer = new ResizeObserver(() => {
       const previousSize = map.getSize();
+      const selectedBounds = selection.current;
+      const selectionWasOnMap = selectedBounds?.isValid() && map.getBounds().intersects(selectedBounds);
       map.invalidateSize({ animate: false });
       const panel = panelRef.current;
-      const panelWidth = mapPadding(map, panel, 0, 0).paddingBottomRight.x;
+      const obstruction = panelObstruction(map, panel);
       const size = map.getSize();
       // Inline list and detail changes can resize the panel without affecting the map.
-      const viewportChanged = !size.equals(previousSize) || panelWidth !== previousPanelWidth;
-      previousPanelWidth = panelWidth;
-      const visibleWidth = size.x - panelWidth;
+      const resized = !size.equals(previousSize);
+      const revealedPanel = panel?.dataset.open === 'true' && !obstruction.equals(previousObstruction);
+      previousObstruction = obstruction;
+      const visibleWidth = size.x - obstruction.x;
       const compact = visibleWidth < 500;
       host.current?.classList.toggle('compact-map', compact);
       for (const { id, layer } of paths.current) {
         const tooltip = layer.getTooltip();
         if (tooltip) { tooltip.options.direction = compact ? 'top' : config.labelDirections?.[id] ?? 'top'; tooltip.update(); }
       }
-      if (viewportChanged && panel?.getClientRects().length && selection.current) {
-        reservePanelSpace(map, navigationBounds, panelWidth, map.getZoom());
-        panMarkIntoView(map, panel, selection.current);
+      // Removing an obstruction alone must leave the resident's panned view in place.
+      if ((resized || revealedPanel) && selectionWasOnMap && selectedBounds) {
+        reservePanelSpace(map, navigationBounds, obstruction, map.getZoom());
+        panMarkIntoView(map, panel, selectedBounds);
       }
     });
     observer.observe(host.current!);
@@ -236,25 +246,32 @@ export default function MapView({ entries, observations, meetingLabels, itemLabe
     }
     selection.current = L.featureGroup(paths.current.filter(path => path.id === selectedId).map(path => path.layer)).getBounds();
     const map = mapRef.current;
-    if (map && panelOpen && navigation.current) {
-      reservePanelSpace(map, navigation.current, mapPadding(map, panelRef.current, 0, 0).paddingBottomRight.x, map.getZoom());
+    const explicitSelection = previousSelection.current !== selectedChange;
+    previousSelection.current = selectedChange;
+    // Reopening can cover an on-screen mark. Offscreen exploration stays where the resident panned.
+    if (map && panelOpen && navigation.current && selection.current.isValid() &&
+      (explicitSelection || map.getBounds().intersects(selection.current))) {
+      reservePanelSpace(map, navigation.current, panelObstruction(map, panelRef.current), map.getZoom());
       panMarkIntoView(map, panelRef.current, selection.current);
     }
-  }, [selectedId, panelOpen, entries, observations, meetingLabels, itemLabels, fixtureLabel, config, onSelect, panelRef]);
+  }, [selectedChange, selectedId, panelOpen, entries, observations, meetingLabels, itemLabels, fixtureLabel, config, onSelect, panelRef]);
 
   return <>
     <div className="map-surface">
       <div className="map-canvas" ref={host} aria-label="Interactive map of indicative locations" />
-      <button className="map-reset" onClick={() => {
-        setCandidates([]);
-        const map = mapRef.current;
-        if (map && overview.current) map.fitBounds(overview.current, { ...mapPadding(map, panelRef.current, 30, 35), animate: false });
-      }}>Show all locations</button>
-      <button className="map-zoom-selection" disabled={!entries.some(entry => entry.id === selectedId && entry.record.geometry) && !observations.some(record => record.id === selectedId && record.match.features.length)} onClick={() => {
-        setCandidates([]);
-        const map = mapRef.current;
-        if (map && selection.current?.isValid()) map.fitBounds(selection.current, { ...mapPadding(map, panelRef.current, 50, 65), maxZoom: 19, animate: false });
-      }}>Zoom to selected location</button>
+      <div className="map-actions">
+        <button className="map-reset" onClick={() => {
+          setCandidates([]);
+          const map = mapRef.current;
+          if (map && overview.current) map.fitBounds(overview.current, { ...mapPadding(map, panelRef.current, 30, 35), animate: false });
+        }}>Show all locations</button>
+        <button className="map-zoom-selection" disabled={!entries.some(entry => entry.id === selectedId && entry.record.geometry) && !observations.some(record => record.id === selectedId && record.match.features.length)} onClick={() => {
+          setCandidates([]);
+          const map = mapRef.current;
+          if (map && selection.current?.isValid()) map.fitBounds(selection.current, { ...mapPadding(map, panelRef.current, 50, 65), maxZoom: 19, animate: false });
+        }}>Zoom to selected location</button>
+        <a className="mobile-map-key" href="#map-geometry">Approximate locations</a>
+      </div>
     </div>
     <p className="map-background-status" role="status" aria-label="Street background">{streetBackgroundProblem ? streetBackgroundMessage[streetBackgroundProblem] : ''}</p>
     {candidates.length > 0 && <div className="overlap-choices" role="region" aria-label="Overlapping locations" ref={candidatePanel}><p>Several approximate locations overlap here. Choose a change:</p>{candidates.map(entry => <button key={entry.id} onClick={() => {
