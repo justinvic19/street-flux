@@ -171,3 +171,57 @@ test.describe('phone workspace', () => {
     expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(320);
   });
 });
+
+test.describe('short phone workspace', () => {
+  test.use({ hasTouch: true, isMobile: true, reducedMotion: 'reduce' });
+
+  for (const height of [480, 568]) {
+    test(`a 320×${height} phone with doubled text fits the selected location above attribution`, async ({ page }, info) => {
+      await page.setViewportSize({ width: 320, height });
+      await page.goto('/');
+      await page.addStyleTag({ content: ':root { font-size: 200%; }' });
+      await page.getByRole('button', { name: 'Hexagon Studio Theatre', exact: true }).press('Enter');
+      await page.getByRole('button', { name: 'Zoom to selected location' }).press('Enter');
+
+      const map = page.getByLabel('Interactive map of indicative locations');
+      const attribution = page.getByRole('link', { name: 'OpenStreetMap contributors' });
+      const mark = page.getByRole('button', { name: 'Select Hexagon Studio Theatre on map' });
+      await map.evaluate(canvas => canvas.scrollIntoView({ block: 'start' }));
+      await expect(mark).toHaveAttribute('aria-pressed', 'true');
+
+      const canvas = (await map.boundingBox())!;
+      const location = (await mark.boundingBox())!;
+      const credit = (await attribution.boundingBox())!;
+      expect(location.x).toBeGreaterThanOrEqual(canvas.x);
+      expect(location.x + location.width).toBeLessThanOrEqual(canvas.x + canvas.width);
+      expect(location.y).toBeGreaterThanOrEqual(canvas.y);
+      expect(location.y + location.height).toBeLessThanOrEqual(credit.y);
+      await mark.click({ trial: true });
+      await attribution.click({ trial: true });
+      await page.screenshot({ path: info.outputPath(`phone-320-${height}-200-selection.png`) });
+
+      const source = page.getByRole('link', { name: 'Hexagon variation officer report', exact: true });
+      await source.focus();
+      await expect(source).toBeInViewport({ ratio: 1 });
+      await source.click({ trial: true });
+      await expect(page.getByRole('button', { name: 'Hide changes' })).toHaveAttribute('aria-expanded', 'true');
+    });
+  }
+});
+
+test('widening a collapsed detail moves focus from Show list to the persistent panel toggle', async ({ page }) => {
+  await page.setViewportSize({ width: 800, height: 600 });
+  await page.goto('/');
+  await page.getByRole('button', { name: 'Hexagon Studio Theatre', exact: true }).press('Enter');
+  await page.getByRole('button', { name: 'Hide changes' }).press('Enter');
+  await expect(page.getByRole('button', { name: 'Show details' })).toBeFocused();
+  await page.keyboard.press('Tab');
+  await expect(page.getByRole('button', { name: 'Show list' })).toBeFocused();
+
+  await page.setViewportSize({ width: 900, height: 600 });
+  const toggle = page.getByRole('button', { name: 'Open changes panel' });
+  await expect(toggle).toBeFocused();
+  await expect(toggle).toHaveAttribute('aria-expanded', 'false');
+  await page.keyboard.press('Enter');
+  await expect(page.getByRole('region', { name: 'Selected change' }).getByRole('heading', { name: 'Hexagon Studio Theatre' })).toBeInViewport();
+});

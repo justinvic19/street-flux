@@ -77,8 +77,14 @@ function panelObstruction(map: L.Map, panel: HTMLElement | null) {
 }
 
 function mapPadding(map: L.Map, panel: HTMLElement | null, horizontal: number, vertical: number) {
-  const paddingTopLeft = L.point(horizontal, vertical);
-  return { paddingTopLeft, paddingBottomRight: paddingTopLeft.add(panelObstruction(map, panel)) };
+  const obstruction = panelObstruction(map, panel);
+  // On phones attribution sits directly above the sheet and can wrap as text grows.
+  const attributionHeight = obstruction.y ? map.attributionControl.getContainer()?.offsetHeight ?? 0 : 0;
+  const clearHeight = map.getSize().y - obstruction.y - attributionHeight;
+  const inset = Math.min(vertical, Math.max(0, clearHeight / 4));
+  const paddingTopLeft = L.point(horizontal, inset);
+  const paddingBottomRight = paddingTopLeft.add(obstruction).add([0, attributionHeight]);
+  return { paddingTopLeft, paddingBottomRight };
 }
 
 function reservePanelSpace(map: L.Map, navigation: L.LatLngBounds, obstruction: L.Point, zoom: number) {

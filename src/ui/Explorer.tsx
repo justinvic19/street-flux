@@ -89,7 +89,9 @@ export function Explorer({ catalogue, locationId, asOfDate, mapConfig, discovery
               <span className="mobile-panel-label">{panel.open ? 'Hide changes' : panel.view === 'list' ? 'Show list' : 'Show details'}</span>
             </button>
             {!panel.open && panel.view === 'detail' &&
-              <button type="button" className="mobile-list-button" aria-controls="changes-panel" onClick={showList}>Show list</button>}
+              <button type="button" className="mobile-list-button" aria-controls="changes-panel" onClick={showList} onBlur={event => {
+                if (!event.relatedTarget && !event.currentTarget.getClientRects().length) panelToggle.current?.focus();
+              }}>Show list</button>}
           </div>
           <div id="changes-panel" className="changes-panel" hidden={!panel.open}>
             <div className="panel-content" ref={panelContent}>

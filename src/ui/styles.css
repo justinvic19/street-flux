@@ -115,8 +115,12 @@ footer p { max-width: 850px; }
   .overlap-choices { position: absolute; top: calc(22px + 4.4rem); left: 10px; width: min(25rem, 45%); max-height: calc(var(--map-height) - 7rem); overflow-y: auto; border: 1px solid #7d9398; }
 }
 @media (width < 52rem), (width < 64rem) and (height < 32rem) {
-  .workspace { --map-height: max(380px, 64svh); --sheet-height: max(60px, 3.6rem); }
-  .workspace:has(.changes-sheet[data-open="true"]) { --sheet-height: clamp(210px, max(31svh, 9rem), 320px); }
+  .workspace {
+    --expanded-sheet-height: clamp(210px, max(31svh, 9rem), 320px);
+    --map-height: max(380px, 64svh, calc(var(--expanded-sheet-height) + max(170px, 6rem)));
+    --sheet-height: max(60px, 3.6rem);
+  }
+  .workspace:has(.changes-sheet[data-open="true"]) { --sheet-height: var(--expanded-sheet-height); }
   .workspace:has(.map-canvas) .changes-sheet {
     position: absolute;
     z-index: 2;
