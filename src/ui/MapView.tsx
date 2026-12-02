@@ -147,7 +147,7 @@ export default function MapView({ entries, observations, meetingLabels, itemLabe
     }
     overview.current = displayBounds;
     navigation.current = navigationBounds;
-    const map = L.map(host.current!, { zoomControl: true, scrollWheelZoom: false, minZoom: referenceShapes.length ? 11 : 14, maxZoom: 19, zoomSnap: .25, maxBounds: navigationBounds, maxBoundsViscosity: 1, zoomAnimation: false, fadeAnimation: false, trackResize: false, inertia: !window.matchMedia('(prefers-reduced-motion: reduce)').matches });
+    const map = L.map(host.current!, { zoomControl: true, minZoom: referenceShapes.length ? 11 : 14, maxZoom: 19, zoomSnap: .25, maxBounds: navigationBounds, maxBoundsViscosity: 1, zoomAnimation: false, fadeAnimation: false, trackResize: false, inertia: !window.matchMedia('(prefers-reduced-motion: reduce)').matches });
     mapRef.current = map;
     map.attributionControl.setPrefix(false);
     const localReference = map.createPane('local-reference');
@@ -180,7 +180,7 @@ export default function MapView({ entries, observations, meetingLabels, itemLabe
       const referenceStyle: L.PathOptions = { color: '#745327', weight: shape.type === 'LineString' ? 6 : 3, fillColor: '#e6d2a5', fillOpacity: .5, dashArray: '3 5', className: 'observation-reference' };
       const layer = L.geoJSON(shape, { pointToLayer: (_, position) => L.circleMarker(position, { radius: 8 }), style: entry.reference ? referenceStyle : {
         color: shape.type === 'LineString' ? (entry.deliveryEmphasis ? '#286576' : '#dce9ec') : '#466773', weight: shape.type === 'LineString' ? 13 : 2,
-        fillColor: entry.deliveryEmphasis ? '#286576' : '#dce9ec', fillOpacity: 1,
+        fillColor: entry.deliveryEmphasis ? '#286576' : shape.type === 'Polygon' ? '#6d959e' : '#dce9ec', fillOpacity: 1,
         opacity: 1, dashArray: shape.type === 'LineString' ? undefined : '6 5', className: `proposal-shape ${shape.type === 'LineString' ? 'corridor' : ''}`,
       } }).addTo(map);
       if (showLabel) {
@@ -201,6 +201,7 @@ export default function MapView({ entries, observations, meetingLabels, itemLabe
         if (!(part instanceof L.Path)) return;
         const element = part.getElement();
         if (!element) return;
+        if (shape.type === 'Polygon') element.classList.add('area-mark');
         element.setAttribute('role', 'button'); element.setAttribute('tabindex', '0');
         element.setAttribute('aria-label', [`Select ${entry.name} on map`, entry.meetingLabel, entry.fixtureLabel].filter(Boolean).join(' · '));
         element.addEventListener('focus', () => {
