@@ -88,12 +88,12 @@ function reservePanelSpace(map: L.Map, navigation: L.LatLngBounds, panelWidth: n
   }
 }
 
-function panSelectionIntoView(map: L.Map, panel: HTMLElement | null, selection: L.LatLngBounds) {
-  if (!selection.isValid()) return;
+function panMarkIntoView(map: L.Map, panel: HTMLElement | null, bounds: L.LatLngBounds) {
+  if (!bounds.isValid()) return;
   const { paddingTopLeft, paddingBottomRight } = mapPadding(map, panel, 22, 30);
   const visibleEnd = map.getSize().subtract(paddingBottomRight);
-  const start = map.latLngToContainerPoint(selection.getNorthWest());
-  const end = map.latLngToContainerPoint(selection.getSouthEast());
+  const start = map.latLngToContainerPoint(bounds.getNorthWest());
+  const end = map.latLngToContainerPoint(bounds.getSouthEast());
   const pan = (start: number, end: number, min: number, max: number) => {
     // Keep the centre visible if the whole mark cannot fit at the resident's zoom.
     if (end - start > max - min) start = end = (start + end) / 2;
@@ -191,6 +191,9 @@ export default function MapView({ entries, observations, meetingLabels, itemLabe
         if (!element) return;
         element.setAttribute('role', 'button'); element.setAttribute('tabindex', '0');
         element.setAttribute('aria-label', [`Select ${entry.name} on map`, entry.meetingLabel, entry.fixtureLabel].filter(Boolean).join(' · '));
+        element.addEventListener('focus', () => {
+          if (element.matches(':focus-visible')) panMarkIntoView(map, panelRef.current, layer.getBounds());
+        });
         element.addEventListener('keydown', event => {
           const key = (event as KeyboardEvent).key;
           if (key === 'Enter' || key === ' ') { event.preventDefault(); event.stopPropagation(); setCandidates([]); onSelect(entry.id); }
@@ -198,20 +201,26 @@ export default function MapView({ entries, observations, meetingLabels, itemLabe
         paths.current.push({ id: entry.id, layer, element });
       });
     }
+    let previousPanelWidth = openingPadding.paddingBottomRight.x - 30;
     const observer = new ResizeObserver(() => {
+      const previousSize = map.getSize();
       map.invalidateSize({ animate: false });
       const panel = panelRef.current;
       const panelWidth = mapPadding(map, panel, 0, 0).paddingBottomRight.x;
-      const visibleWidth = map.getSize().x - panelWidth;
+      const size = map.getSize();
+      // Inline list and detail changes can resize the panel without affecting the map.
+      const viewportChanged = !size.equals(previousSize) || panelWidth !== previousPanelWidth;
+      previousPanelWidth = panelWidth;
+      const visibleWidth = size.x - panelWidth;
       const compact = visibleWidth < 500;
       host.current?.classList.toggle('compact-map', compact);
       for (const { id, layer } of paths.current) {
         const tooltip = layer.getTooltip();
         if (tooltip) { tooltip.options.direction = compact ? 'top' : config.labelDirections?.[id] ?? 'top'; tooltip.update(); }
       }
-      if (panel?.getClientRects().length && selection.current) {
+      if (viewportChanged && panel?.getClientRects().length && selection.current) {
         reservePanelSpace(map, navigationBounds, panelWidth, map.getZoom());
-        panSelectionIntoView(map, panel, selection.current);
+        panMarkIntoView(map, panel, selection.current);
       }
     });
     observer.observe(host.current!);
@@ -229,7 +238,7 @@ export default function MapView({ entries, observations, meetingLabels, itemLabe
     const map = mapRef.current;
     if (map && panelOpen && navigation.current) {
       reservePanelSpace(map, navigation.current, mapPadding(map, panelRef.current, 0, 0).paddingBottomRight.x, map.getZoom());
-      panSelectionIntoView(map, panelRef.current, selection.current);
+      panMarkIntoView(map, panelRef.current, selection.current);
     }
   }, [selectedId, panelOpen, entries, observations, meetingLabels, itemLabels, fixtureLabel, config, onSelect, panelRef]);
 

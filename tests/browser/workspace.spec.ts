@@ -114,3 +114,96 @@ test('the desktop overview keeps the selected corridor clear of the evidence pan
     return box.x + box.width;
   }).toBeLessThan((await detail.boundingBox())!.x);
 });
+
+test('tabbing to a map mark behind the open panel reveals its focus at the same scale', async ({ page }, info) => {
+  await page.setViewportSize({ width: 1100, height: 800 });
+  await page.emulateMedia({ reducedMotion: 'reduce' });
+  await page.goto('/');
+  const mark = page.getByRole('button', { name: 'Select Hexagon Studio Theatre on map' });
+  await page.getByRole('button', { name: 'Hexagon Studio Theatre', exact: true }).click();
+  await page.getByRole('button', { name: 'Zoom to selected location' }).click();
+  const detail = page.getByRole('region', { name: 'Selected change' });
+  const panelLeft = (await detail.boundingBox())!.x;
+  const original = (await mark.boundingBox())!;
+  const width = await mark.evaluate((shape: SVGGraphicsElement) => shape.getBBox().width);
+  const start = { x: 370, y: 270 };
+  await page.mouse.move(start.x, start.y);
+  await page.mouse.down();
+  await page.mouse.move(start.x + panelLeft + 36 - original.x, start.y, { steps: 18 });
+  await page.mouse.up();
+  await expect.poll(async () => (await mark.boundingBox())!.x).toBeGreaterThan(panelLeft);
+
+  await page.getByLabel('Interactive map of indicative locations').focus();
+  for (let step = 0; step < 8; step++) {
+    await page.keyboard.press('Tab');
+    if (await mark.evaluate(element => element === document.activeElement)) break;
+  }
+  await expect(mark).toBeFocused();
+  await expect.poll(async () => {
+    const box = (await mark.boundingBox())!;
+    return box.x + box.width;
+  }).toBeLessThan(panelLeft);
+  await mark.click({ trial: true });
+  expect(await mark.evaluate((shape: SVGGraphicsElement) => shape.getBBox().width)).toBe(width);
+  await page.screenshot({ path: info.outputPath('desktop-visible-map-focus.png') });
+  await page.keyboard.press('Enter');
+  await expect(detail).toBeFocused();
+});
+
+test('back to the narrow list keeps the map where the resident panned it', async ({ page }, info) => {
+  await page.setViewportSize({ width: 640, height: 900 });
+  await page.emulateMedia({ reducedMotion: 'reduce' });
+  await page.goto('/');
+  const map = page.getByLabel('Interactive map of indicative locations');
+  const mark = page.getByRole('button', { name: 'Select Hexagon Studio Theatre on map' });
+  const card = page.getByRole('button', { name: 'Hexagon Studio Theatre', exact: true });
+  await card.click();
+  await page.getByRole('button', { name: 'Zoom to selected location' }).click();
+  await map.scrollIntoViewIfNeeded();
+  const mapBox = (await map.boundingBox())!;
+  const original = (await mark.boundingBox())!;
+  const start = { x: mapBox.x + mapBox.width - 65, y: mapBox.y + 85 };
+  await page.mouse.move(start.x, start.y);
+  await page.mouse.down();
+  await page.mouse.move(start.x + mapBox.x - 40 - original.x, start.y, { steps: 18 });
+  await page.mouse.up();
+  await expect.poll(async () => (await mark.boundingBox())!.x).toBeLessThan(mapBox.x);
+  const pannedX = (await mark.boundingBox())!.x;
+
+  await page.getByRole('button', { name: 'Back to all changes' }).press('Enter');
+  await expect(card).toBeFocused();
+  await expect(card).toHaveAttribute('aria-pressed', 'true');
+  await expect(mark).toHaveAttribute('aria-pressed', 'true');
+  // Wait for the layout and its resize observers to settle after the panel changes height.
+  await page.evaluate(() => new Promise<void>(resolve => requestAnimationFrame(() => requestAnimationFrame(() => resolve()))));
+  expect((await mark.boundingBox())!.x).toBeCloseTo(pannedX, 0);
+  await page.screenshot({ path: info.outputPath('narrow-list-unchanged-map.png'), fullPage: true });
+});
+
+test('enlarged desktop text leaves the map controls clear of the evidence panel', async ({ page }, info) => {
+  await page.setViewportSize({ width: 840, height: 900 });
+  await page.goto('/');
+  await page.addStyleTag({ content: ':root { font-size: 200% }' });
+  await page.getByRole('button', { name: 'Hexagon Studio Theatre', exact: true }).press('Enter');
+  await expect(page.getByRole('region', { name: 'Selected change' })).toBeFocused();
+  const zoom = page.getByRole('button', { name: 'Zoom to selected location' });
+  const overview = page.getByRole('button', { name: 'Show all locations' });
+  const obscured: string[] = [];
+  for (const control of [overview, zoom]) {
+    const reachable = await control.evaluate(element => {
+      const rect = element.getBoundingClientRect();
+      return element.contains(document.elementFromPoint(rect.right - 8, rect.top + rect.height / 2));
+    });
+    if (!reachable) obscured.push((await control.textContent())!);
+  }
+  expect(obscured).toEqual([]);
+
+  const mark = page.getByRole('button', { name: 'Select Hexagon Studio Theatre on map' });
+  await zoom.click();
+  const zoomed = (await mark.boundingBox())!.width;
+  await overview.click();
+  await expect.poll(async () => (await mark.boundingBox())!.width).toBeLessThan(zoomed);
+  await page.getByRole('link', { name: 'OpenStreetMap contributors' }).click({ trial: true });
+  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(840);
+  await page.screenshot({ path: info.outputPath('desktop-controls-840-200.png') });
+});
