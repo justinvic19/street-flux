@@ -2,6 +2,7 @@ import { expect, osmTileUrl, test } from './browser-test';
 
 test('wheel zooms the map in and out while the changes panel scrolls independently', async ({ page }) => {
   await page.setViewportSize({ width: 1320, height: 820 });
+  await page.clock.install();
   await page.goto('/');
   const mark = page.getByRole('button', { name: 'Select Hexagon Studio Theatre on map' });
   await mark.click();
@@ -21,8 +22,14 @@ test('wheel zooms the map in and out while the changes panel scrolls independent
   await panel.hover({ position: { x: 30, y: 200 } });
   await page.mouse.wheel(0, 320);
   await expect.poll(() => panel.evaluate(element => element.scrollTop)).toBeGreaterThan(0);
+  // Allow time for any map wheel zoom queued by the same input.
+  await page.clock.runFor(200);
   expect(await width()).toBe(beforePanelScroll);
   await expect(page.getByRole('region', { name: 'Selected change' })).toContainText('Hexagon Studio Theatre');
+
+  await mark.hover();
+  await page.mouse.wheel(0, 320);
+  await expect.poll(width).toBeLessThan(beforePanelScroll);
 });
 
 test('area marks reveal street context at rest, on hover and with keyboard focus', async ({ page }, info) => {
