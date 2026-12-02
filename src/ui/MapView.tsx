@@ -77,6 +77,17 @@ function mapPadding(map: L.Map, panel: HTMLElement | null, horizontal: number, v
   return { paddingTopLeft, paddingBottomRight };
 }
 
+function reservePanelSpace(map: L.Map, navigation: L.LatLngBounds, panelWidth: number, zoom: number) {
+  if (panelWidth <= 0) return;
+  // Leaflet limits the whole canvas. Allow room on the east for the covered portion.
+  const corner = navigation.getNorthEast();
+  const east = map.unproject(map.project(corner, zoom).add([panelWidth, 0]), zoom);
+  const maxBounds = map.options.maxBounds;
+  if (!(maxBounds instanceof L.LatLngBounds) || east.lng > maxBounds.getEast()) {
+    map.setMaxBounds(L.latLngBounds(navigation.getSouthWest(), east));
+  }
+}
+
 function panSelectionIntoView(map: L.Map, panel: HTMLElement | null, selection: L.LatLngBounds) {
   if (!selection.isValid()) return;
   const { paddingTopLeft, paddingBottomRight } = mapPadding(map, panel, 22, 30);
@@ -97,6 +108,7 @@ export default function MapView({ entries, observations, meetingLabels, itemLabe
   const paths = useRef<Path[]>([]);
   const mapRef = useRef<L.Map | null>(null);
   const overview = useRef<L.LatLngBounds | null>(null);
+  const navigation = useRef<L.LatLngBounds | null>(null);
   const selection = useRef<L.LatLngBounds | null>(null);
   const [candidates, setCandidates] = useState<MapEntry[]>([]);
   const [streetBackgroundProblem, setStreetBackgroundProblem] = useState<StreetBackgroundProblem>(null);
@@ -122,13 +134,17 @@ export default function MapView({ entries, observations, meetingLabels, itemLabe
       navigationBounds.extend(displayBounds.pad(.2));
     }
     overview.current = displayBounds;
+    navigation.current = navigationBounds;
     const map = L.map(host.current!, { zoomControl: true, scrollWheelZoom: false, minZoom: referenceShapes.length ? 11 : 14, maxZoom: 19, zoomSnap: .25, maxBounds: navigationBounds, maxBoundsViscosity: 1, zoomAnimation: false, fadeAnimation: false, trackResize: false, inertia: !window.matchMedia('(prefers-reduced-motion: reduce)').matches });
     mapRef.current = map;
     map.attributionControl.setPrefix(false);
     const localReference = map.createPane('local-reference');
     localReference.style.zIndex = '190';
     const removeStreetBackground = showStreetBackground(map, setStreetBackgroundProblem);
-    map.fitBounds(displayBounds, { ...mapPadding(map, panelRef.current, 30, 35), animate: false });
+    const openingPadding = mapPadding(map, panelRef.current, 30, 35);
+    const openingZoom = map.getBoundsZoom(displayBounds, false, openingPadding.paddingTopLeft.add(openingPadding.paddingBottomRight));
+    reservePanelSpace(map, navigationBounds, openingPadding.paddingBottomRight.x - 30, openingZoom);
+    map.fitBounds(displayBounds, { ...openingPadding, animate: false });
     L.geoJSON(config.reference, { pane: 'local-reference', interactive: false, style: feature => ({ color: '#a4b3b8', weight: feature?.geometry.type === 'LineString' ? 3 : 1.5, fillColor: '#e5e9e7', fillOpacity: 1 }) }).addTo(map);
     // Name each distinct reference feature once; labels describe existing context only.
     const named = new Set<string>();
@@ -177,21 +193,26 @@ export default function MapView({ entries, observations, meetingLabels, itemLabe
         element.setAttribute('aria-label', [`Select ${entry.name} on map`, entry.meetingLabel, entry.fixtureLabel].filter(Boolean).join(' · '));
         element.addEventListener('keydown', event => {
           const key = (event as KeyboardEvent).key;
-          if (key === 'Enter' || key === ' ') { event.preventDefault(); event.stopPropagation(); onSelect(entry.id); }
+          if (key === 'Enter' || key === ' ') { event.preventDefault(); event.stopPropagation(); setCandidates([]); onSelect(entry.id); }
         });
         paths.current.push({ id: entry.id, layer, element });
       });
     }
     const observer = new ResizeObserver(() => {
       map.invalidateSize({ animate: false });
-      const visibleWidth = map.getSize().x - mapPadding(map, panelRef.current, 0, 0).paddingBottomRight.x;
+      const panel = panelRef.current;
+      const panelWidth = mapPadding(map, panel, 0, 0).paddingBottomRight.x;
+      const visibleWidth = map.getSize().x - panelWidth;
       const compact = visibleWidth < 500;
       host.current?.classList.toggle('compact-map', compact);
       for (const { id, layer } of paths.current) {
         const tooltip = layer.getTooltip();
         if (tooltip) { tooltip.options.direction = compact ? 'top' : config.labelDirections?.[id] ?? 'top'; tooltip.update(); }
       }
-      if (selection.current) panSelectionIntoView(map, panelRef.current, selection.current);
+      if (panel?.getClientRects().length && selection.current) {
+        reservePanelSpace(map, navigationBounds, panelWidth, map.getZoom());
+        panSelectionIntoView(map, panel, selection.current);
+      }
     });
     observer.observe(host.current!);
     if (panelRef.current) observer.observe(panelRef.current);
@@ -206,7 +227,10 @@ export default function MapView({ entries, observations, meetingLabels, itemLabe
     }
     selection.current = L.featureGroup(paths.current.filter(path => path.id === selectedId).map(path => path.layer)).getBounds();
     const map = mapRef.current;
-    if (map) panSelectionIntoView(map, panelRef.current, selection.current);
+    if (map && panelOpen && navigation.current) {
+      reservePanelSpace(map, navigation.current, mapPadding(map, panelRef.current, 0, 0).paddingBottomRight.x, map.getZoom());
+      panSelectionIntoView(map, panelRef.current, selection.current);
+    }
   }, [selectedId, panelOpen, entries, observations, meetingLabels, itemLabels, fixtureLabel, config, onSelect, panelRef]);
 
   return <>

@@ -80,3 +80,37 @@ test('resizing the workspace preserves the explored scale and keeps map controls
   await page.getByRole('button', { name: 'Show all locations' }).click();
   await expect.poll(async () => (await mark.boundingBox())!.width).toBeLessThan(initial.width);
 });
+
+test('closing the panel retains a map view panned away from the selection', async ({ page }) => {
+  await page.setViewportSize({ width: 1100, height: 800 });
+  await page.emulateMedia({ reducedMotion: 'reduce' });
+  await page.goto('/');
+  const map = page.getByLabel('Interactive map of indicative locations');
+  const mark = page.getByRole('button', { name: 'Select Hexagon Studio Theatre on map' });
+  await page.getByRole('button', { name: 'Hexagon Studio Theatre', exact: true }).click();
+  await page.getByRole('button', { name: 'Zoom to selected location' }).click();
+  const mapBox = (await map.boundingBox())!;
+  const original = (await mark.boundingBox())!;
+  const start = { x: 580, y: 250 };
+  await page.mouse.move(start.x, start.y);
+  await page.mouse.down();
+  await page.mouse.move(start.x + mapBox.x - 40 - original.x, start.y, { steps: 12 });
+  await page.mouse.up();
+  await expect.poll(async () => (await mark.boundingBox())!.x).toBeLessThan(mapBox.x);
+  const panned = (await mark.boundingBox())!;
+  await page.getByRole('button', { name: 'Close changes panel' }).press('Enter');
+  await expect(mark).toHaveAttribute('aria-pressed', 'true');
+  expect((await mark.boundingBox())!.x).toBeCloseTo(panned.x, 0);
+});
+
+test('the desktop overview keeps the selected corridor clear of the evidence panel', async ({ page }) => {
+  await page.setViewportSize({ width: 1440, height: 1080 });
+  await page.goto('/');
+  await page.getByRole('button', { name: 'Friar Street enhancements', exact: true }).click();
+  const mark = page.getByRole('button', { name: 'Select Friar Street enhancements on map' });
+  const detail = page.getByRole('region', { name: 'Selected change' });
+  await expect.poll(async () => {
+    const box = (await mark.boundingBox())!;
+    return box.x + box.width;
+  }).toBeLessThan((await detail.boundingBox())!.x);
+});
