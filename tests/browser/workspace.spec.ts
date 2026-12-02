@@ -192,7 +192,7 @@ test('enlarged desktop text leaves the map controls clear of the evidence panel'
   for (const control of [overview, zoom]) {
     const reachable = await control.evaluate(element => {
       const rect = element.getBoundingClientRect();
-      return element.contains(document.elementFromPoint(rect.right - 8, rect.top + rect.height / 2));
+      return element.contains(document.elementFromPoint(rect.right - .5, rect.top + rect.height / 2));
     });
     if (!reachable) obscured.push((await control.textContent())!);
   }
