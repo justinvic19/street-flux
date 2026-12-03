@@ -128,8 +128,13 @@ async function closeWorktree(path: string) {
     throw new RecoveryError(`Cannot safely close integration worktree at ${path}; inspect its Git status and preserve its changes.`, { cause: error });
   }
 }
+function assertWorkerScope(worktrees: Awaited<ReturnType<typeof registeredWorktrees>>, workersDirectory: string, before: Set<string>, preservedWorktreePath: string | null) {
+  const outside = worktrees.find(({ path }) => !path.startsWith(workersDirectory) && !before.has(path) && path !== preservedWorktreePath);
+  if (outside) throw new RecoveryError(`This attempt registered a worktree outside its durable worker directory at ${outside.path}. Inspect its branch and evidence.`);
+}
 async function durableWork(job: Job, directory: string, preservedWorktreePath: string | null, before?: Set<string>) {
   const workspace = workspacePath(job, directory);
+  const workersDirectory = join(workspace, 'workers') + sep;
   const evidence = join(workspace, 'evidence');
   const artifacts = [];
   for (const item of await readdir(evidence, { recursive: true, withFileTypes: true })) {
@@ -139,13 +144,12 @@ async function durableWork(job: Job, directory: string, preservedWorktreePath: s
     artifacts.push([relative(evidence, path), await fileDigest(path)]);
   }
   const worktrees = await registeredWorktrees();
+  if (before) assertWorkerScope(worktrees, workersDirectory, before, preservedWorktreePath);
   const workers = [];
   for (const { path, head, branch, missing } of worktrees) {
-    if (path.startsWith(join(workspace, 'workers') + sep)) {
+    if (path.startsWith(workersDirectory)) {
       if (missing) throw new RecoveryError(`Registered worktree is missing at ${path}; inspect its branch and evidence before continuing.`);
       workers.push({ path, head, branch, digest: await worktreeDigest(path) });
-    } else if (before && !before.has(path) && path !== preservedWorktreePath) {
-      throw new RecoveryError(`This attempt registered a worktree outside its durable worker directory at ${path}. Inspect its branch and evidence.`);
     }
   }
   const head = await host('git', ['rev-parse', 'refs/heads/' + job.branch]);
@@ -403,7 +407,10 @@ export async function runJob(job: Job, directory: string, signal: AbortSignal, s
     const preservedWorktreePath = closed.preservedWorktreePath ?? null;
     if (verifiedCommit && !preservedWorktreePath && !signal.aborted) {
       const head = await host('git', ['rev-parse', 'refs/heads/' + job.branch]).catch(() => undefined);
-      if (head === verifiedCommit && !signal.aborted) deliveryCommit = verifiedCommit;
+      if (head === verifiedCommit) {
+        assertWorkerScope(await registeredWorktrees(), join(workspacePath(job, directory), 'workers') + sep, before, null);
+        deliveryCommit = verifiedCommit;
+      }
     }
     if (!deliveryCommit) {
       const work = await durableWork(job, directory, preservedWorktreePath, before);
@@ -413,6 +420,6 @@ export async function runJob(job: Job, directory: string, signal: AbortSignal, s
       await rename(temporary, join(directory, 'checkpoint.json'));
     }
   }
-  signal.throwIfAborted();
+  if (!deliveryCommit) signal.throwIfAborted();
   return { ...result, deliveryCommit };
 }

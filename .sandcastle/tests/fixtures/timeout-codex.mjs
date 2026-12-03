@@ -16,19 +16,13 @@ if (command === 'login') {
   const workspace = process.env.AFK_WORKSPACE;
   const worker = join(workspace, 'workers', 'fixture');
   const evidence = join(workspace, 'evidence', 'fixture.log');
-  if (mode === 'resume') {
+  const resumed = mode === 'resume';
+  if (resumed) {
     if (resumeId !== id || !existsSync(session) || readFileSync('fixture-started', 'utf8') !== 'preserve me') process.exit(2);
     if (git('-C', worker, 'branch', '--show-current') !== 'afk/fixture-worker' ||
         readFileSync(join(worker, 'uncommitted.txt'), 'utf8') !== 'worker edit' ||
         readFileSync(evidence, 'utf8') !== 'worker check evidence') process.exit(4);
     rmSync('fixture-started');
-    writeFileSync('fixture-delivery.txt', 'verified delivery\n');
-    git('add', 'fixture-delivery.txt');
-    git('-c', 'user.name=Delivery fixture', '-c', 'user.email=fixture@example.invalid', 'commit', '-m', 'Complete fixture delivery');
-    writeFileSync(join(workspace, 'evidence', 'delivery-review.log'), 'fixture Standards and Spec reports');
-    rmSync(worker, { recursive: true });
-    console.log(JSON.stringify({ type: 'thread.started', thread_id: id }));
-    console.log(JSON.stringify({ type: 'item.completed', item: { type: 'agent_message', text: `AFK_READY_FOR_HUMAN ${git('branch', '--show-current')} ${git('rev-parse', 'HEAD')}` } }));
   } else {
     mkdirSync(join(workspace, 'workers'), { recursive: true });
     git('worktree', 'add', '-b', 'afk/fixture-worker', worker);
@@ -39,7 +33,19 @@ if (command === 'login') {
       { type: 'session_meta', payload: { id, cwd: process.cwd() } },
       { type: 'event_msg', payload: { type: 'agent_message', message: 'fixture progress' } },
     ].map(line => JSON.stringify(line)).join('\n') + '\n');
-    console.log(JSON.stringify({ type: 'thread.started', thread_id: id }));
+  }
+  console.log(JSON.stringify({ type: 'thread.started', thread_id: id }));
+  if (resumed || existsSync(join(workspace, 'finish-without-resume'))) {
+    writeFileSync('fixture-delivery.txt', 'verified delivery\n');
+    git('add', 'fixture-delivery.txt');
+    git('-c', 'user.name=Delivery fixture', '-c', 'user.email=fixture@example.invalid', 'commit', '-m', 'Complete fixture delivery');
+    writeFileSync(join(workspace, 'evidence', 'delivery-review.log'), 'fixture Standards and Spec reports');
+    rmSync(worker, { recursive: true });
+    if (existsSync(join(workspace, 'add-outside-worktree'))) {
+      git('worktree', 'add', '--detach', join(workspace, 'outside-workers'));
+    }
+    console.log(JSON.stringify({ type: 'item.completed', item: { type: 'agent_message', text: `AFK_READY_FOR_HUMAN ${git('branch', '--show-current')} ${git('rev-parse', 'HEAD')}` } }));
+  } else {
     if (existsSync(join(workspace, 'abort-with-missing-worker'))) {
       rmSync(worker, { recursive: true });
       console.log(JSON.stringify({ type: 'item.completed', item: { type: 'agent_message', text: `AFK_READY_FOR_HUMAN ${git('branch', '--show-current')} ${git('rev-parse', 'HEAD')}` } }));

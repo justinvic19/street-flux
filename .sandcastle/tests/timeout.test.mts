@@ -43,7 +43,17 @@ async function setup(t: TestContext) {
   writeFileSync(join(harness, 'project.json'), JSON.stringify(project));
   const gitFixture = join(root, 'git');
   const realGit = execFileSync('which', ['git'], { encoding: 'utf8' }).trim();
-  writeFileSync(gitFixture, `#!/bin/sh\ncase " $* " in *" fetch origin "*) exit 1;; esac\nexec "${realGit}" "$@"\n`, { mode: 0o700 });
+  const finalControl = join(root, 'final-control');
+  const main = join(harness, 'main.mts');
+  writeFileSync(gitFixture, `#!/bin/sh
+case " $* " in *" fetch origin "*) exit 1;; esac
+if [ "$*" = 'rev-parse refs/heads/${project.branch}' ] && [ -f "${stateDir}/delivery-worktree.log" ] && [ -f "${finalControl}" ]; then
+  command=$(cat "${finalControl}")
+  rm "${finalControl}"
+  "${process.execPath}" "${main}" "$command" --state-dir "${stateDir}" >&2 || exit 1
+fi
+exec "${realGit}" "$@"
+`, { mode: 0o700 });
   const gh = join(root, 'gh');
   writeFileSync(gh, '#!/bin/sh\nprintf "fixture-token\\n"\n', { mode: 0o700 });
   const quota = join(root, 'quota');
@@ -67,7 +77,6 @@ rl.on('line', line => {
   writeFileSync(join(imageContext, 'Dockerfile'), `FROM ${baseImage}\nCOPY codex /usr/local/bin/codex\n`);
   execFileSync('docker', ['build', '--network', 'none', '--pull=false', '-t', image, imageContext], { stdio: 'pipe', timeout: 35000 });
   const env = { ...process.env, PATH: root + delimiter + process.env.PATH, AFK_CODEX_BIN: quota, AFK_HOST_CODEX_HOME: root, AFK_HOST_GH_BIN: gh };
-  const main = join(harness, 'main.mts');
   const invoke = (args: string[], preload?: string) =>
     spawnSync(process.execPath, [...(preload ? ['--import', preload] : []), main, ...args, '--state-dir', stateDir], { cwd: repo, env, encoding: 'utf8', timeout: 18000 });
   function cli(args: string[], preload?: string) {
@@ -91,7 +100,7 @@ const worktrees = ${JSON.stringify(join(harness, 'worktrees'))};
 Object.defineProperty(performance, 'now', { value: () => now() + (existsSync(worktrees) && readdirSync(worktrees).some(name =>
   existsSync(join(worktrees, name, 'fixture-started'))) ? 46 * 60000 : 0) });
 `);
-  return { cli, invoke, git, project, stateDir, workspace, quotaBlock, clock };
+  return { cli, invoke, git, project, stateDir, workspace, quotaBlock, clock, finalControl };
 }
 
 test('a verified delivery after deadline recovery survives temporary worker cleanup', dockerTest, async t => {
@@ -173,4 +182,42 @@ test('a deadline with a missing worker requires intervention even if a completio
   assert.equal(stopped.recoveryAttempt, undefined);
   assert.match(stopped.reason, /Registered worktree is missing/);
   assert.equal(cli(['tick']).reason, 'not-armed');
+});
+
+for (const control of ['pause', 'disable']) {
+  test(`a late ${control} retains the verified commit for inspection and prevents acceptance`, dockerTest, async t => {
+    const { cli, invoke, git, project, stateDir, workspace, finalControl } = await setup(t);
+    mkdirSync(workspace, { recursive: true });
+    writeFileSync(join(workspace, 'finish-without-resume'), '');
+    writeFileSync(finalControl, control);
+
+    const stopped = cli(['tick']);
+
+    assert.equal(existsSync(finalControl), false);
+    assert.equal(stopped.armed, false);
+    assert.equal(stopped.paused, control === 'pause');
+    assert.equal(stopped.delivery.commit, git('rev-parse', project.branch));
+    assert.equal(git('show', `${stopped.delivery.commit}:fixture-delivery.txt`), 'verified delivery');
+    assert.equal(stopped.recoveryAttempt, undefined);
+    assert.equal(existsSync(join(stateDir, 'checkpoint.json')), false);
+    assert.equal(cli(['plan']).eligible, false);
+    assert.match(invoke(['accept', '--note', 'fixture']).stderr, /Only work awaiting human inspection/);
+    cli(['resume']);
+    assert.match(invoke(['arm']).stderr, /Inspect and reconfigure the stopped job/);
+    assert.equal(cli(['tick']).reason, 'not-armed');
+    assert.equal(stopped.phase, 'needs-human', JSON.stringify(stopped));
+  });
+}
+
+test('delivery stops for a newly registered worktree outside the durable worker directory', dockerTest, async t => {
+  const { cli, workspace, clock } = await setup(t);
+  assert.equal(cli(['tick'], clock).phase, 'resume-pending');
+  writeFileSync(join(workspace, 'add-outside-worktree'), '');
+
+  const stopped = cli(['tick']);
+
+  assert.equal(stopped.phase, 'needs-human', JSON.stringify(stopped));
+  assert.equal(stopped.delivery, undefined);
+  assert.equal(stopped.armed, false);
+  assert.match(stopped.reason, /registered a worktree outside its durable worker directory/);
 });

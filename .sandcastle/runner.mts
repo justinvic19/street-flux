@@ -84,7 +84,17 @@ export async function tick(directory: string, snapshot: ContextSnapshot) {
     const result = await runJob(state.job, directory, controller.signal, snapshot, attempt, recovery);
     const session = result.iterations.at(-1);
     const delivery = result.deliveryCommit ? { branch: state.job.branch, commit: result.deliveryCommit, logFilePath: result.logFilePath } : undefined;
-    return await updateState(directory, latest => ({ ...latest, armed: false, phase: delivery ? 'awaiting-acceptance' : 'needs-human', delivery, recoveryAttempt: delivery ? undefined : latest.recoveryAttempt, sessionId: session?.sessionId, sessionFilePath: session?.sessionFilePath, reason: 'Invocation returned. Inspect its branch, actual checks and independent reviews before accepting or continuing; a completion marker alone proves no delivery.' }));
+    return await updateState(directory, latest => {
+      const handoffStop = latest.paused ? 'user-paused' : stop ?? (!latest.armed ? 'disabled' : controller.signal.aborted ? 'interrupted' : undefined);
+      const phase = handoffStop || !delivery ? 'needs-human' : 'awaiting-acceptance';
+      const reason = handoffStop
+        ? `Handoff stopped (${handoffStop}). Inspect the preserved branch, checks and reviews before continuing.`
+        : 'Invocation returned. Inspect its branch, actual checks and independent reviews before accepting or continuing; a completion marker alone proves no delivery.';
+      return {
+        ...latest, armed: false, phase, delivery, reason, recoveryAttempt: delivery ? undefined : latest.recoveryAttempt,
+        sessionId: session?.sessionId, sessionFilePath: session?.sessionFilePath,
+      };
+    });
   } catch (error) {
     if (error instanceof SandboxSafetyError) stop = 'unsafe-teardown';
     else if (stop && error !== controller.signal.reason) stop = undefined;
