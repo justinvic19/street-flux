@@ -1,20 +1,21 @@
-import { test } from 'node:test';
+import { test, type TestContext } from 'node:test';
 import assert from 'node:assert/strict';
 import { execFileSync, spawnSync } from 'node:child_process';
-import { cpSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, renameSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
+import { cpSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, renameSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { basename, delimiter, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 const source = fileURLToPath(new URL('../', import.meta.url));
 const baseImage = process.env.AFK_TEST_BASE_IMAGE;
+const dockerTest = { skip: !baseImage || process.platform !== 'linux', timeout: 90000 };
 
-test('a safely stopped deadline keeps the same scoped job eligible for the next CLI tick', { skip: !baseImage || process.platform !== 'linux', timeout: 90000 }, async t => {
+async function setup(t: TestContext) {
   const root = mkdtempSync(join(tmpdir(), 'afk-timeout-test-'));
   const repo = join(root, 'repository');
   const harness = join(repo, '.sandcastle');
   const stateDir = join(root, 'state');
-  const image = `afk-timeout-test-${process.pid}:local`;
+  const image = `${basename(root).toLowerCase()}:local`;
   mkdirSync(repo);
   const git = (...args: string[]) => execFileSync('git', args, { cwd: repo, encoding: 'utf8' }).trim();
   t.after(() => {
@@ -77,6 +78,7 @@ rl.on('line', line => {
     return JSON.parse(json[0]);
   }
   const configured = cli(['configure', '--context-root', repo]);
+  const workspace = join(stateDir, 'workspaces', `${configured.job.id}-${configured.job.spec}`);
   const { contextSnapshot } = await import('../sandbox.mts');
   const snapshot = await contextSnapshot(configured.job);
   writeFileSync(join(stateDir, 'readiness.json'), JSON.stringify({ ready: true, fingerprint: snapshot.fingerprint }));
@@ -89,6 +91,11 @@ const worktrees = ${JSON.stringify(join(harness, 'worktrees'))};
 Object.defineProperty(performance, 'now', { value: () => now() + (existsSync(worktrees) && readdirSync(worktrees).some(name =>
   existsSync(join(worktrees, name, 'fixture-started'))) ? 46 * 60000 : 0) });
 `);
+  return { cli, invoke, git, project, stateDir, workspace, quotaBlock, clock };
+}
+
+test('a verified delivery after deadline recovery survives temporary worker cleanup', dockerTest, async t => {
+  const { cli, invoke, git, project, stateDir, workspace, quotaBlock, clock } = await setup(t);
   const interrupted = cli(['tick'], clock);
   assert.equal(interrupted.armed, true, JSON.stringify(interrupted));
   assert.equal(interrupted.phase, 'resume-pending');
@@ -115,7 +122,7 @@ Object.defineProperty(performance, 'now', { value: () => now() + (existsSync(wor
   writeFileSync(duplicate, transcript);
   assert.match(cli(['plan']).reason, /ambiguous/);
   rmSync(duplicate);
-  const worker = join(stateDir, 'workspaces', 'example-project-1', 'workers', 'fixture');
+  const worker = join(workspace, 'workers', 'fixture');
   renameSync(worker, worker + '.missing');
   assert.match(cli(['plan']).reason, /Registered worktree is missing/);
   renameSync(worker + '.missing', worker);
@@ -129,7 +136,7 @@ Object.defineProperty(performance, 'now', { value: () => now() + (existsSync(wor
   writeFileSync(workerEdit, 'altered edit');
   assert.match(cli(['plan']).reason, /changed after the checkpoint/);
   writeFileSync(workerEdit, 'worker edit');
-  const evidence = join(stateDir, 'workspaces', 'example-project-1', 'evidence', 'fixture.log');
+  const evidence = join(workspace, 'evidence', 'fixture.log');
   writeFileSync(evidence, 'altered check evidence');
   assert.match(cli(['plan']).reason, /changed after the checkpoint/);
   writeFileSync(evidence, 'worker check evidence');
@@ -140,8 +147,30 @@ Object.defineProperty(performance, 'now', { value: () => now() + (existsSync(wor
   rmSync(quotaBlock);
   assert.equal(cli(['plan']).eligible, true);
   const continued = cli(['tick']);
+  assert.equal(existsSync(worker), false);
+  assert.match(git('worktree', 'list', '--porcelain').split('\n\n').find(entry => entry.startsWith(`worktree ${worker}\n`)) ?? '', /prunable/);
   assert.equal(continued.phase, 'awaiting-acceptance', readdirSync(stateDir).filter(name => name.endsWith('.log') || name === 'events.jsonl').map(name => `${name}: ${readFileSync(join(stateDir, name), 'utf8')}`).join('\n'));
+  assert.equal(continued.delivery.branch, project.branch);
+  assert.equal(continued.delivery.commit, git('rev-parse', project.branch));
+  assert.equal(git('show', `${continued.delivery.commit}:fixture-delivery.txt`), 'verified delivery');
+  assert.equal(readFileSync(join(workspace, 'evidence', 'delivery-review.log'), 'utf8'), 'fixture Standards and Spec reports');
+  assert.equal(JSON.parse(readFileSync(checkpointPath, 'utf8')).attempt, interrupted.attempt);
   assert.equal(continued.armed, false);
   assert.equal(cli(['tick']).reason, 'not-armed');
   assert.equal(cli(['status']).phase, 'awaiting-acceptance');
+});
+
+test('a deadline with a missing worker requires intervention even if a completion marker was emitted', dockerTest, async t => {
+  const { cli, workspace, clock } = await setup(t);
+  mkdirSync(workspace, { recursive: true });
+  writeFileSync(join(workspace, 'abort-with-missing-worker'), '');
+
+  const stopped = cli(['tick'], clock);
+
+  assert.equal(stopped.phase, 'needs-human', JSON.stringify(stopped));
+  assert.equal(stopped.armed, false);
+  assert.equal(stopped.delivery, undefined);
+  assert.equal(stopped.recoveryAttempt, undefined);
+  assert.match(stopped.reason, /Registered worktree is missing/);
+  assert.equal(cli(['tick']).reason, 'not-armed');
 });

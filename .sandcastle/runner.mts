@@ -5,7 +5,7 @@ import { execFile } from 'node:child_process';
 import { isDeepStrictEqual, promisify } from 'node:util';
 import { readState, updateState, type State } from './state.mts';
 import { assess, readQuota } from './quota.mts';
-import { runJob, repoRoot, SandboxSafetyError, RecoveryError, recoveryCheckpoint, completionCommit, type ContextSnapshot } from './sandbox.mts';
+import { runJob, repoRoot, SandboxSafetyError, RecoveryError, recoveryCheckpoint, type ContextSnapshot } from './sandbox.mts';
 
 const exec = promisify(execFile);
 export async function acceptDelivery(directory: string, note: string) {
@@ -83,10 +83,8 @@ export async function tick(directory: string, snapshot: ContextSnapshot) {
   try {
     const result = await runJob(state.job, directory, controller.signal, snapshot, attempt, recovery);
     const session = result.iterations.at(-1);
-    const completion = completionCommit(result.stdout, state.job.branch);
-    const head = (await exec('git', ['-C', repoRoot, 'rev-parse', state.job.branch], { timeout: 30000 })).stdout.trim();
-    const delivery = completion === head ? { branch: state.job.branch, commit: head, logFilePath: result.logFilePath } : undefined;
-    return await updateState(directory, latest => ({ ...latest, armed: false, phase: delivery ? 'awaiting-acceptance' : 'needs-human', delivery, sessionId: session?.sessionId, sessionFilePath: session?.sessionFilePath, reason: 'Invocation returned. Inspect its branch, actual checks and independent reviews before accepting or continuing; a completion marker alone proves no delivery.' }));
+    const delivery = result.deliveryCommit ? { branch: state.job.branch, commit: result.deliveryCommit, logFilePath: result.logFilePath } : undefined;
+    return await updateState(directory, latest => ({ ...latest, armed: false, phase: delivery ? 'awaiting-acceptance' : 'needs-human', delivery, recoveryAttempt: delivery ? undefined : latest.recoveryAttempt, sessionId: session?.sessionId, sessionFilePath: session?.sessionFilePath, reason: 'Invocation returned. Inspect its branch, actual checks and independent reviews before accepting or continuing; a completion marker alone proves no delivery.' }));
   } catch (error) {
     if (error instanceof SandboxSafetyError) stop = 'unsafe-teardown';
     else if (stop && error !== controller.signal.reason) stop = undefined;

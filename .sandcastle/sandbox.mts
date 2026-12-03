@@ -204,7 +204,7 @@ async function open(job: Job, directory: string, branch: string, snapshot: Conte
       mounts: [{ hostPath: auth, sandboxPath: '/home/agent/host-auth.json', readonly: true }, { hostPath: context, sandboxPath: '/home/agent/afk-context', readonly: true }, { hostPath: workspace, sandboxPath: workspace }],
       env: { GH_TOKEN: token, OPENAI_API_KEY: '', OPENAI_KEY: '', AFK_WORKSPACE: workspace }, cpus: 6, memory: '8g', pidsLimit: 1024 }),
     hooks: { sandbox: { onSandboxReady: [
-      { command: 'test -w "$AFK_WORKSPACE/evidence" && mkdir -p "$HOME/.codex/agents" && install -m 600 /home/agent/host-auth.json "$HOME/.codex/auth.json" && cp /home/agent/afk-context/*.toml "$HOME/.codex/agents/" && printf "%s\\n" "For authorised task routing, read /home/agent/afk-context/model-routing.md. Read /home/agent/afk-context/project-instructions.md. Follow project AGENTS.md and unchanged upstream skills. Human acceptance before main merge is required. Put subordinate worktrees under \$AFK_WORKSPACE and save verification and review evidence in \$AFK_WORKSPACE/evidence." > "$HOME/.codex/AGENTS.md"' + (failSetup ? ' && false' : '') },
+      { command: 'test -w "$AFK_WORKSPACE/evidence" && mkdir -p "$HOME/.codex/agents" && install -m 600 /home/agent/host-auth.json "$HOME/.codex/auth.json" && cp /home/agent/afk-context/*.toml "$HOME/.codex/agents/" && printf "%s\\n" "For authorised task routing, read /home/agent/afk-context/model-routing.md. Read /home/agent/afk-context/project-instructions.md. Follow project AGENTS.md and unchanged upstream skills. Human acceptance before main merge is required. Put subordinate worktrees under $AFK_WORKSPACE and save verification and review evidence in $AFK_WORKSPACE/evidence." > "$HOME/.codex/AGENTS.md"' + (failSetup ? ' && false' : '') },
     ] } },
   }); } catch (error) { await noActiveSandbox(job, undefined, snapshot.imageId); await closeWorktree(worktree.worktreePath); throw error; }
   const closeSandbox = sandbox.close.bind(sandbox);
@@ -374,6 +374,9 @@ export async function runJob(job: Job, directory: string, signal: AbortSignal, s
   const sandbox = await open(job, directory, job.branch, snapshot, false, recovery);
   let observedSession: string | undefined;
   let capturedSession: string | undefined;
+  let result: Awaited<ReturnType<Sandbox['run']>>;
+  let verifiedCommit: string | undefined;
+  let deliveryCommit: string | undefined;
   try {
     signal.throwIfAborted();
     const auth = await sandbox.exec('codex login status');
@@ -381,14 +384,16 @@ export async function runJob(job: Job, directory: string, signal: AbortSignal, s
     await checked(sandbox, directory, 'job-install', job.verification.install.command, job.verification.install.timeoutSeconds * 1000);
     signal.throwIfAborted();
     const selected = snapshot.roles.implementer.selected;
-    const result = await sandbox.run({ agent: provider(selected, directory, id => { observedSession = id; }), maxIterations: 1, signal, ...(recovery ? { resumeSession: recovery.sessionId } : {}), logging: { type: 'file', path: join(directory, `job-${Date.now()}.log`) },
+    result = await sandbox.run({ agent: provider(selected, directory, id => { observedSession = id; }), maxIterations: 1, signal, ...(recovery ? { resumeSession: recovery.sessionId } : {}), logging: { type: 'file', path: join(directory, `job-${Date.now()}.log`) },
       prompt: `Use the installed $mattpocock-skills:implement-spec to implement only https://github.com/${job.repository}/issues/${job.spec} and its approved tickets ${job.tickets.map(number => `#${number}`).join(", ")}. Preserve existing approved work at ${job.base}; do not repeat completed tickets or reset preserved changes. Continue the dependency frontier using GitHub native dependencies. Follow project AGENTS.md and /home/agent/afk-context/model-routing.md, unchanged upstream TDD and fresh independent Standards/Spec review. The project verification commands are ${JSON.stringify(job.verification.checks)}. Run relevant checks during implementation; the controller will also run these configured checks on any final candidate before offering acceptance. Use ${job.branch} as the existing integration branch, with implementers in separate worktrees under "${workspacePath(job, directory)}/workers". Save durable verification and review evidence under "${workspacePath(job, directory)}/evidence". Pass these paths to every subordinate. On recovery, inspect existing worktree status, branch revisions and evidence before assigning work. Reuse intact worktrees and their branches; stop and report missing expected work or evidence. Return to the integration branch before finishing. Use experiment branches and local integration only. Read /home/agent/afk-context/project-instructions.md for project-specific constraints. Project configuration and instructions do not waive TDD, required independent reviews, explicit pauses, approved scope or human acceptance. No push, main changes, deployment, paid fallback or reset redemption. Stop for a consequential unresolved decision or once the scope is ready for human acceptance. End with the exact final line AFK_READY_FOR_HUMAN ${job.branch} FULL_40_CHARACTER_COMMIT_SHA only when the full approved scope has been verified and independently reviewed; otherwise explain the blocker. Completion wording alone is not human acceptance.` });
     capturedSession = result.iterations.at(-1)?.sessionFilePath;
     const actualBranch = await sandbox.exec('git branch --show-current');
     if (actualBranch.exitCode !== 0 || actualBranch.stdout.trim() !== job.branch) throw new Error('Upstream returned on a different integration branch; inspect its preserved work before accepting.');
     const candidate = completionCommit(result.stdout, job.branch);
-    if (candidate) await verifyCandidate(sandbox, directory, job, candidate, signal, 'delivery');
-    return result;
+    if (candidate) {
+      await verifyCandidate(sandbox, directory, job, candidate, signal, 'delivery');
+      verifiedCommit = candidate;
+    }
   } finally {
     if (observedSession && !capturedSession) {
       try { capturedSession = await captureInterrupted(sandbox, directory, observedSession); }
@@ -396,10 +401,18 @@ export async function runJob(job: Job, directory: string, signal: AbortSignal, s
     }
     const closed = await sandbox.close();
     const preservedWorktreePath = closed.preservedWorktreePath ?? null;
-    const work = await durableWork(job, directory, preservedWorktreePath, before);
-    const sessionDigest = capturedSession ? await fileDigest(capturedSession) : null;
-    const temporary = join(directory, `checkpoint-${attempt}.tmp`);
-    await writeFile(temporary, JSON.stringify({ job, attempt, work, sessionId: observedSession ?? null, sessionFilePath: capturedSession ?? null, sessionDigest, closedAt: new Date().toISOString(), preservedWorktreePath }, null, 2), { flag: 'wx', mode: 0o600 });
-    await rename(temporary, join(directory, 'checkpoint.json'));
+    if (verifiedCommit && !preservedWorktreePath && !signal.aborted) {
+      const head = await host('git', ['rev-parse', 'refs/heads/' + job.branch]).catch(() => undefined);
+      if (head === verifiedCommit && !signal.aborted) deliveryCommit = verifiedCommit;
+    }
+    if (!deliveryCommit) {
+      const work = await durableWork(job, directory, preservedWorktreePath, before);
+      const sessionDigest = capturedSession ? await fileDigest(capturedSession) : null;
+      const temporary = join(directory, `checkpoint-${attempt}.tmp`);
+      await writeFile(temporary, JSON.stringify({ job, attempt, work, sessionId: observedSession ?? null, sessionFilePath: capturedSession ?? null, sessionDigest, closedAt: new Date().toISOString(), preservedWorktreePath }, null, 2), { flag: 'wx', mode: 0o600 });
+      await rename(temporary, join(directory, 'checkpoint.json'));
+    }
   }
+  signal.throwIfAborted();
+  return { ...result, deliveryCommit };
 }
