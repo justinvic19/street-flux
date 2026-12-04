@@ -102,14 +102,17 @@ test.each([
 });
 
 test.each([
+  { reason: 'an unresolved candidate rights note', context: { imageRights: 'Embedding permission and image credit are unverified.' } },
+  { reason: 'a substituted local asset', image: { path: '/tests/browser/fixtures/unchecked-pavilion.png' } },
+  { reason: 'reuse evidence for different content', image: { reuse: { ...syntheticDesignContext.image.reuse, assetSha256: '0'.repeat(64) } } },
   { reason: 'missing credit', image: { credit: undefined } },
   { reason: 'missing opt-in', image: { reuse: { ...syntheticDesignContext.image.reuse, streetFluxDisplayPermitted: undefined } } },
   { reason: 'invalid reuse check date', image: { reuse: { ...syntheticDesignContext.image.reuse, checked: '2026-02-30' } } },
-  { reason: 'unverified exact content', image: { exactContentVerified: false } },
-  { reason: 'a different design version', image: { verifiedVersion: 'Synthetic pavilion revision A' } },
-  { reason: 'a different depiction kind', image: { verifiedDepiction: 'Plan' } },
+  { reason: 'unverified exact content', image: { verifiedAsset: undefined } },
+  { reason: 'a different design version', image: { verifiedAsset: { ...syntheticDesignContext.image.verifiedAsset, version: 'Synthetic pavilion revision A' } } },
+  { reason: 'a different depiction kind', image: { verifiedAsset: { ...syntheticDesignContext.image.verifiedAsset, depiction: 'Plan' } } },
   { reason: 'a remote image path', image: { path: '//example.org/synthetic-pavilion.png' } },
-  { reason: 'an undated construction photograph', image: { verifiedDepiction: 'Construction photograph' },
+  { reason: 'an undated construction photograph', image: { verifiedAsset: { ...syntheticDesignContext.image.verifiedAsset, depiction: 'Construction photograph' } },
     context: { depiction: 'Construction photograph', eventDate: null } },
 ])('synthetic: $reason retains links-only source context', ({ image, context }) => {
   const input = syntheticCatalogue();

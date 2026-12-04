@@ -13,7 +13,13 @@ const designImage = fixture === 'design-image';
 const missingGeometry = fixture === 'missing-geometry';
 const input = missingGeometry || designImage ? syntheticCatalogue() : structuredClone(readingInput);
 if (designImage) {
-  const context = structuredClone(syntheticDesignContext);
+  const context = {
+    ...structuredClone(syntheticDesignContext),
+    imageRights: parameters.get('permission') === 'conflicting'
+      ? 'Embedding permission and image credit are unverified.'
+      : undefined,
+  };
+  if (parameters.get('asset') === 'substituted') context.image.path = '/tests/browser/fixtures/unchecked-pavilion.png';
   if (parameters.get('permission') === 'unverified') context.image.reuse.streetFluxDisplayPermitted = false;
   Object.assign(input.records[0], {
     geometry: parameters.get('geometry') === 'missing' ? null : structuredClone(readingInput.records[1].geometry),

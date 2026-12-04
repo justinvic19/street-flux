@@ -51,6 +51,8 @@ test('Friar Street details identify the investigation and the unavailable design
   await expect(context.getByRole('link', { name: 'June 2026 Draft Delivery Plan — Friar Street investigation' }))
     .toHaveAttribute('href', 'https://democracy.reading.gov.uk/mgConvert2PDF.aspx?ID=39924#page=18');
   await expect(context).toContainText('Friar Street column, printed p.18');
+  await expect(context).toContainText('Earlier graphics were not checked.');
+  await expect(context).not.toContainText(/35–39 Friar Street|traffic-order drawings/);
   await expect(context).toContainText('Source record checked: 1 November 2026');
   await expect(context).toContainText(/26 November 2026.+HTTP 403/);
 });

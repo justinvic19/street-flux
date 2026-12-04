@@ -37,22 +37,30 @@ test('synthetic permitted design image and its context are equivalent after list
   await expect(design.getByRole('link', { name: 'Synthetic proposal design report' })).toHaveAttribute('href', 'https://example.org/evidence');
 });
 
-test('unverified reuse preserves the source context without displaying or requesting the image', async ({ page }) => {
-  const imageRequests: string[] = [];
-  page.on('request', request => {
-    if (new URL(request.url()).pathname.endsWith('/synthetic-pavilion.png')) imageRequests.push(request.url());
+for (const { reason, query, rights } of [
+  { reason: 'unverified reuse', query: 'permission=unverified' },
+  { reason: 'conflicting candidate rights', query: 'permission=conflicting', rights: 'Embedding permission and image credit are unverified.' },
+  { reason: 'a substituted local asset', query: 'asset=substituted' },
+]) {
+  test(`source context stays links-only with ${reason}`, async ({ page }) => {
+    const imageRequests: string[] = [];
+    await page.route(/\/(?:synthetic|unchecked)-pavilion\.png$/, async route => {
+      imageRequests.push(route.request().url());
+      await route.abort('blockedbyclient');
+    });
+    await page.goto(harness + '&' + query);
+    await page.getByRole('button', { name: 'Synthetic proposal', exact: true }).click();
+    const design = page.getByRole('region', { name: 'Design context' });
+    await expect(design.getByRole('link', { name: 'Synthetic proposal design report' })).toHaveAttribute('href', 'https://example.org/evidence');
+    await expect(design).toContainText('Synthetic example: the proposal shows a pavilion beside a path.');
+    await expect(design).toContainText('Synthetic pavilion revision B');
+    if (rights) await expect(design).toContainText(rights);
+    expect(imageRequests).toEqual([]);
+    await expect(design.getByRole('img')).toHaveCount(0);
+    await expect(design.getByRole('link', { name: 'Image reuse evidence' })).toHaveCount(0);
+    await expect(design).not.toContainText('Synthetic fixture permitted');
   });
-  await page.goto(harness + '&permission=unverified');
-  await page.getByRole('button', { name: 'Synthetic proposal', exact: true }).click();
-  const design = page.getByRole('region', { name: 'Design context' });
-  await expect(design.getByRole('link', { name: 'Synthetic proposal design report' })).toHaveAttribute('href', 'https://example.org/evidence');
-  await expect(design).toContainText('Synthetic example: the proposal shows a pavilion beside a path.');
-  await expect(design).toContainText('Synthetic pavilion revision B');
-  await expect(design.getByRole('img')).toHaveCount(0);
-  await expect(design.getByRole('link', { name: 'Image reuse evidence' })).toHaveCount(0);
-  await expect(design).not.toContainText('Synthetic fixture permitted');
-  expect(imageRequests).toEqual([]);
-});
+}
 
 test('failed image loading retains the description, attribution and usable selected details', async ({ page }) => {
   await page.route('**/synthetic-pavilion.png', route => route.abort('failed'));
