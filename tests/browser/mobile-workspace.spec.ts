@@ -188,6 +188,8 @@ test.describe('short phone workspace', () => {
       const mark = page.getByRole('button', { name: 'Select Hexagon Studio Theatre on map' });
       await map.evaluate(canvas => canvas.scrollIntoView({ block: 'start' }));
       await expect(mark).toHaveAttribute('aria-pressed', 'true');
+      // Wait for the mark to be stable and reachable before measuring its fitted position.
+      await mark.click({ trial: true });
 
       const canvas = (await map.boundingBox())!;
       const location = (await mark.boundingBox())!;
@@ -196,7 +198,6 @@ test.describe('short phone workspace', () => {
       expect(location.x + location.width).toBeLessThanOrEqual(canvas.x + canvas.width);
       expect(location.y).toBeGreaterThanOrEqual(canvas.y);
       expect(location.y + location.height).toBeLessThanOrEqual(credit.y);
-      await mark.click({ trial: true });
       await attribution.click({ trial: true });
       await page.screenshot({ path: info.outputPath(`phone-320-${height}-200-selection.png`) });
 
