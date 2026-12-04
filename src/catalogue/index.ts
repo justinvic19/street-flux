@@ -56,6 +56,7 @@ const schema = z.object({
       sourceId: text, sourceLinkLabel: text, locator: text, pdfPage: z.number().int().positive().optional(),
       depiction: text, version: text, caption: text, limits: text, eventDate: date.nullable(),
       evidenceRecorded: day, accessAttempt: accessAttempt.optional(), imageRights: text.optional(),
+      supportingEvidence: z.array(claim).min(1).optional(),
     })).min(1).optional(),
   })),
 });

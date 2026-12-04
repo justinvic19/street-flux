@@ -58,8 +58,12 @@ test.describe('design context on a narrow touch screen', () => {
     await expect(detail).toBeFocused();
     const context = detail.getByRole('region', { name: 'Design context' });
     const project = context.getByRole('link', { name: 'Council Hexagon project page — revised proposals' });
+    const construction = context.getByRole('link', { name: 'Theatre roof and walkway construction update' });
     const report = context.getByRole('link', { name: 'Hexagon variation report PL/24/1392 — revised proposal drawings' });
     await project.focus();
+    await page.keyboard.press('Tab');
+    await expect(construction).toBeFocused();
+    await expect(construction).toBeInViewport();
     await page.keyboard.press('Tab');
     await expect(report).toBeFocused();
     await expect(report).toBeInViewport();

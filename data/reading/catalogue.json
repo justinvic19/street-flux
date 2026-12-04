@@ -96,7 +96,11 @@
         "depiction": "Proposal visualisation",
         "version": "Scheme illustrated in the April 2025 officer report",
         "caption": "Section 6.23 shows what the proposed redevelopment might look like. The ground-floor red-line location plan on printed p.12, section 2.2, is separate evidence about the application boundary.",
-        "limits": "Whether this illustration matches the current design after the October 2025 access amendment is unconfirmed. The illustration cannot establish the boundary or show whether work has taken place.",
+        "limits": "The illustration cannot establish the boundary or show whether work has taken place.",
+        "supportingEvidence": [{
+          "text": "Whether this illustration matches the current design after the October 2025 access amendment is unconfirmed.",
+          "sources": ["rbc:S3"]
+        }],
         "eventDate": null,
         "evidenceRecorded": "2026-12-02",
         "imageRights": "Embedding permission and image credit are unverified."
@@ -135,7 +139,11 @@
           "depiction": "Proposal visualisation",
           "version": "January 2025 revised studio extension",
           "caption": "The council project page explains and illustrates the revised studio extension, which removes the third floor from the earlier proposal.",
-          "limits": "Design illustrations describe the proposal. The separate council construction update of 7 October 2026 contains dated construction photographs. The illustrations establish neither completed work nor a surveyed footprint.",
+          "limits": "The proposal illustrations establish neither completed work nor a surveyed footprint.",
+          "supportingEvidence": [{
+            "text": "The separate council construction update of 7 October 2026 contains dated construction photographs.",
+            "sources": ["rbc:S5"]
+          }],
           "eventDate": "2025-01-08",
           "evidenceRecorded": "2026-12-02",
           "imageRights": "Embedding permission and image credit are unverified."

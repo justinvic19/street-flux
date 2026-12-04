@@ -65,6 +65,9 @@ test('Broad Street Mall links to the dated proposed-scheme illustration with a c
   await expect(context).toContainText('Published or updated: 2 April 2025');
   await expect(context).toContainText('Design or event date: Unknown');
   await expect(context).toContainText(/current design after the October 2025 access amendment is unconfirmed/i);
+  await expect(context.getByRole('link', { name: 'Broad Street Mall committee minutes' }))
+    .toHaveAttribute('href', 'https://democracy.reading.gov.uk/mgAi.aspx?ID=16933');
+  await expect(context).toContainText('8 October 2025 meeting, item 25, minutes/resolution');
   await expect(context).toContainText('Embedding permission and image credit are unverified.');
 });
 
@@ -81,5 +84,8 @@ test('Hexagon details distinguish the revised design sources from the original s
   await expect(context).toContainText('Printed pp.3–4, sections 3.1–3.6');
   await expect(context).toContainText(/appended original report.+earlier scheme/i);
   await expect(context).toContainText(/7 October 2026.+construction photographs/i);
+  await expect(context.getByRole('link', { name: 'Theatre roof and walkway construction update' }))
+    .toHaveAttribute('href', 'https://www.reading.gov.uk/news/walkway-to-studio-theatre-and-the-hexagon-in-place/');
+  await expect(context).toContainText('Updated 7 October 2026; construction and closing paragraphs');
   await expect(context.getByText('Embedding permission and image credit are unverified.', { exact: true })).toHaveCount(2);
 });

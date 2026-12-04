@@ -196,6 +196,13 @@ function DesignContext({ entries, sources }: {
         <p>Source record checked: {formatDate(source.checked)} · Design evidence recorded: {formatDate(context.evidenceRecorded)}</p>
         {context.accessAttempt && <p>Access attempt on {formatDate(context.accessAttempt.date)}. {context.accessAttempt.outcome}</p>}
         {context.imageRights && <p className="reuse">{context.imageRights}</p>}
+        {context.supportingEvidence?.map((claim, i) => <div key={i}>
+          <p>{claim.text}</p>
+          {claim.sources.map(id => {
+            const reference = sources.find(s => s.id === id)!; // Validated catalogue reference.
+            return <p key={id}><a href={reference.url}>{reference.title}</a> · {reference.locator}</p>;
+          })}
+        </div>)}
       </li>;
     })}</ul>
   </section>;

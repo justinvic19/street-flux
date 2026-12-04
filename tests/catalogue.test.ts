@@ -67,6 +67,22 @@ test('synthetic: location evidence survives validation without geometry', () => 
 });
 
 test.each([
+  { sourceId: 'missing:design', sources: ['test:source'], field: 'sourceId', id: 'missing:design' },
+  { sourceId: 'test:source', sources: ['missing:support'], field: 'supportingEvidence.0.sources', id: 'missing:support' },
+])('synthetic: design context rejects an unknown source at $field', ({ sourceId, sources, field, id }) => {
+  const input = syntheticCatalogue();
+  Object.assign(input.records[0], { designContext: [{
+    sourceId, sourceLinkLabel: 'Synthetic design source', locator: 'Section 1',
+    depiction: 'Synthetic drawing', version: 'Synthetic proposal', caption: 'Synthetic design',
+    limits: 'Synthetic extent unknown', eventDate: null, evidenceRecorded: '2026-12-02',
+    supportingEvidence: [{ text: 'Synthetic supporting claim', sources }],
+  }] });
+  expect(validateCatalogue(input)).toMatchObject({ success: false, errors: [
+    { path: `records.0.designContext.0.${field}`, message: `Unknown source: ${id}` },
+  ] });
+});
+
+test.each([
   { evidence: [{ text: 'Synthetic', sources: ['missing:source'], locator: 'Section 1', checked: '2026-11-26' }], path: 'records.0.locationExplanation.evidence.0.sources' },
   { evidence: [{ text: 'Synthetic', sources: ['test:source'], checked: '2026-11-26' }], path: 'records.0.locationExplanation.evidence.0.locator' },
   { evidence: [{ text: 'Synthetic', sources: ['test:source'], locator: 'Section 1', checked: 'not a date' }], path: 'records.0.locationExplanation.evidence.0.checked' },
