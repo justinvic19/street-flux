@@ -1,6 +1,7 @@
 import { expect, test } from 'vitest';
 import { shapeSchema, validateCatalogue } from '../src/catalogue';
 import { syntheticCatalogue } from './fixtures/synthetic';
+import { syntheticDesignContext } from './fixtures/design-image';
 import type { Catalogue } from '../src/catalogue';
 
 test.each([
@@ -98,4 +99,29 @@ test.each([
   expect(validateCatalogue(input)).toMatchObject({ success: false, errors: expect.arrayContaining([
     expect.objectContaining({ path }),
   ]) });
+});
+
+test.each([
+  { reason: 'missing credit', image: { credit: undefined } },
+  { reason: 'missing opt-in', image: { reuse: { ...syntheticDesignContext.image.reuse, streetFluxDisplayPermitted: undefined } } },
+  { reason: 'invalid reuse check date', image: { reuse: { ...syntheticDesignContext.image.reuse, checked: '2026-02-30' } } },
+  { reason: 'unverified exact content', image: { exactContentVerified: false } },
+  { reason: 'a different design version', image: { verifiedVersion: 'Synthetic pavilion revision A' } },
+  { reason: 'a different depiction kind', image: { verifiedDepiction: 'Plan' } },
+  { reason: 'a remote image path', image: { path: '//example.org/synthetic-pavilion.png' } },
+  { reason: 'an undated construction photograph', image: { verifiedDepiction: 'Construction photograph' },
+    context: { depiction: 'Construction photograph', eventDate: null } },
+])('synthetic: $reason retains links-only source context', ({ image, context }) => {
+  const input = syntheticCatalogue();
+  Object.assign(input.records[0], { designContext: [{
+    ...syntheticDesignContext,
+    ...context,
+    image: { ...syntheticDesignContext.image, ...image },
+  }] });
+  const result = validateCatalogue(input);
+  expect(result).toMatchObject({ success: true, catalogue: { records: [{ designContext: [{
+    sourceLinkLabel: 'Synthetic proposal design report',
+    caption: 'Synthetic example: the proposal shows a pavilion beside a path.',
+    image: undefined,
+  }] }] } });
 });

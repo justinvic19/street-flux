@@ -103,6 +103,8 @@ path.corridor:focus-visible { stroke: #a24c15; stroke-opacity: .60; stroke-width
 .evidence li { font-size: .85rem; scroll-margin-top: 1rem; }
 .evidence li > a { font-size: 1rem; font-weight: 600; }
 .evidence p { margin-block: .35rem; }
+.design-image { margin: .8rem 0; }
+.design-image img { display: block; max-inline-size: 100%; block-size: auto; }
 .reuse { color: #52656b; font-size: .75rem; }
 footer { font-size: .8rem; border-top: 1px solid #bdc9c8; padding-block: 1.5rem; color: #46616b; }
 footer p { max-width: 850px; }

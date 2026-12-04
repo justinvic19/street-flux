@@ -8,6 +8,37 @@ const url = z.url({ protocol: /^https?$/ });
 const sources = z.array(text).min(1);
 const claim = z.object({ text, sources });
 const accessAttempt = z.object({ date: day, outcome: text });
+const imageDepiction = z.enum(['Proposal visualisation', 'Proposal drawings', 'Plan', 'Construction photograph']);
+const designImage = z.object({
+  path: z.string().regex(/^(?:\/[\w-]+)*\/[\w-]+(?:\.[\w-]+)*\.(?:png|jpe?g|webp|avif)$/),
+  alt: text,
+  credit: text,
+  exactContentVerified: z.literal(true),
+  verifiedDepiction: imageDepiction,
+  verifiedVersion: text,
+  reuse: z.object({
+    streetFluxDisplayPermitted: z.literal(true),
+    reference: url,
+    terms: text,
+    checked: day,
+  }),
+});
+
+const designContext = z.object({
+  sourceId: text, sourceLinkLabel: text, locator: text, pdfPage: z.number().int().positive().optional(),
+  depiction: text, version: text, caption: text, limits: text, eventDate: date.nullable(),
+  evidenceRecorded: day, accessAttempt: accessAttempt.optional(), imageRights: text.optional(),
+  supportingEvidence: z.array(claim).min(1).optional(),
+  // Invalid image metadata cannot take the underlying source context offline.
+  image: designImage.optional().catch(undefined),
+}).transform(({ image, ...context }) => {
+  const matchesContext = image &&
+    image.verifiedDepiction === context.depiction &&
+    image.verifiedVersion === context.version &&
+    (context.depiction !== 'Construction photograph' || context.eventDate !== null);
+  return { ...context, image: matchesContext ? image : undefined };
+});
+
 export const coordinateSchema = z.tuple([z.number().min(-180).max(180), z.number().min(-90).max(90)]);
 const rawShapeSchema = z.discriminatedUnion('type', [
   z.object({ type: z.literal('LineString'), coordinates: z.array(coordinateSchema).min(2) }),
@@ -52,12 +83,7 @@ const schema = z.object({
       })).min(1),
       method: text, limits: text,
     }).optional(),
-    designContext: z.array(z.object({
-      sourceId: text, sourceLinkLabel: text, locator: text, pdfPage: z.number().int().positive().optional(),
-      depiction: text, version: text, caption: text, limits: text, eventDate: date.nullable(),
-      evidenceRecorded: day, accessAttempt: accessAttempt.optional(), imageRights: text.optional(),
-      supportingEvidence: z.array(claim).min(1).optional(),
-    })).min(1).optional(),
+    designContext: z.array(designContext).min(1).optional(),
   })),
 });
 

@@ -176,8 +176,10 @@ function Detail({ entry, sources }: { entry: Entry; sources: Catalogue['sources'
   </>;
 }
 
+type DesignEntry = NonNullable<Catalogue['records'][number]['designContext']>[number];
+
 function DesignContext({ entries, sources }: {
-  entries: NonNullable<Catalogue['records'][number]['designContext']>;
+  entries: DesignEntry[];
   sources: Catalogue['sources'];
 }) {
   return <section className="evidence" aria-labelledby="design-context-title">
@@ -185,11 +187,12 @@ function DesignContext({ entries, sources }: {
     <ul>{entries.map((context, index) => {
       const source = sources.find(s => s.id === context.sourceId)!; // Validated catalogue reference.
       const href = context.pdfPage ? `${source.url.split('#')[0]}#page=${context.pdfPage}` : source.url;
+      const image = context.image;
       return <li key={index}>
         <a href={href}>{context.sourceLinkLabel}</a>
         <p>{context.locator}</p>
         <p><strong>{context.depiction}</strong> · {context.version}</p>
-        <p>{context.caption}</p>
+        {image ? <DesignImage key={image.path} image={image} caption={context.caption} /> : <p>{context.caption}</p>}
         <p>{context.limits}</p>
         <p>{source.publisher} · Published or updated: {formatDate(source.published)}</p>
         <p>Design or event date: {formatDate(context.eventDate)}</p>
@@ -206,6 +209,21 @@ function DesignContext({ entries, sources }: {
       </li>;
     })}</ul>
   </section>;
+}
+
+function DesignImage({ image, caption }: { image: NonNullable<DesignEntry['image']>; caption: string }) {
+  const [failed, setFailed] = useState(false);
+  return <figure className="design-image">
+    {failed ? <p>Image unavailable. {image.alt}</p> :
+      <img src={image.path} alt={image.alt} onError={() => setFailed(true)} />}
+    <figcaption>
+      <p>{caption}</p>
+      <p>Credit: {image.credit}</p>
+      <p>{image.reuse.terms}</p>
+      <p><a href={image.reuse.reference}>Image reuse evidence</a></p>
+      <p>Image reuse checked: {formatDate(image.reuse.checked)}</p>
+    </figcaption>
+  </figure>;
 }
 
 function LocationExplanation({ record, label, sources }: { record: Catalogue['records'][number]; label: string; sources: Catalogue['sources'] }) {
