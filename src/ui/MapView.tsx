@@ -157,6 +157,13 @@ export default function MapView({ entries, observations, meetingLabels, itemLabe
     const openingZoom = map.getBoundsZoom(displayBounds, false, openingPadding.paddingTopLeft.add(openingPadding.paddingBottomRight));
     reservePanelSpace(map, navigationBounds, panelObstruction(map, panelRef.current), openingZoom);
     map.fitBounds(displayBounds, { ...openingPadding, animate: false });
+    const updateCorridorWidth = () => {
+      // The dashed corridor is screen symbology. Bound the stroke independently of its hit target.
+      const width = Math.max(3, Math.min(13, 3 + (map.getZoom() - 16.5) * 4));
+      map.getContainer().style.setProperty('--corridor-width', `${width}px`);
+    };
+    updateCorridorWidth();
+    map.on('zoomend', updateCorridorWidth);
     L.geoJSON(config.reference, { pane: 'local-reference', interactive: false, style: feature => ({ color: '#a4b3b8', weight: feature?.geometry.type === 'LineString' ? 3 : 1.5, fillColor: '#e5e9e7', fillOpacity: 1 }) }).addTo(map);
     // Name each distinct reference feature once; labels describe existing context only.
     const named = new Set<string>();
@@ -183,7 +190,7 @@ export default function MapView({ entries, observations, meetingLabels, itemLabe
       }).addTo(map) : null;
       const referenceStyle: L.PathOptions = { color: '#745327', weight: shape.type === 'LineString' ? 6 : 3, fillColor: '#e6d2a5', fillOpacity: .5, dashArray: '3 5', className: 'observation-reference' };
       const layer = L.geoJSON(shape, { pointToLayer: (_, position) => L.circleMarker(position, { radius: 8 }), style: entry.reference === 'agenda' ? referenceStyle : {
-        color: '#466773', weight: shape.type === 'LineString' ? 13 : 2,
+        color: '#466773', weight: 2,
         fillColor: entry.deliveryEmphasis ? '#286576' : shape.type === 'Polygon' ? '#6d959e' : '#dce9ec', fillOpacity: 1,
         opacity: 1, dashArray: entry.reference === 'building' ? '3 4' : shape.type === 'LineString' ? '12 5' : '6 5', className: `proposal-shape ${shape.type === 'LineString' ? 'corridor' : ''}`,
       } }).addTo(map);
@@ -249,7 +256,7 @@ export default function MapView({ entries, observations, meetingLabels, itemLabe
     observer.observe(host.current!);
     if (panelRef.current) observer.observe(panelRef.current);
     const controls = paths.current;
-    return () => { observer.disconnect(); controls.length = 0; removeStreetBackground(); map.remove(); mapRef.current = null; };
+    return () => { observer.disconnect(); controls.length = 0; map.off('zoomend', updateCorridorWidth); removeStreetBackground(); map.remove(); mapRef.current = null; };
   }, [entries, observations, meetingLabels, itemLabels, fixtureLabel, config, onSelect, panelRef]);
 
   useEffect(() => {

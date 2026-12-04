@@ -61,14 +61,14 @@ h4 { font-size: .85rem; text-transform: uppercase; letter-spacing: .08em; color:
 .map-short-label { display: none; }
 .compact-map .map-full-label { display: none; }
 .compact-map .map-short-label { display: inline; }
-path.corridor { stroke-opacity: .38; stroke-linecap: butt; }
+path.corridor { stroke-opacity: .38; stroke-linecap: butt; stroke-width: var(--corridor-width); }
 path.corridor-hit-target { pointer-events: stroke; }
 .overlap-choices { position: relative; z-index: 500; padding: 1rem; background: #fff; border-top: 1px solid #7d9398; }
 .overlap-choices button { display: block; width: 100%; padding: .5rem; margin-top: .4rem; text-align: left; background: #eaf0ed; color: #24363d; border: 1px solid #7d9398; }
 path.proposal-shape:focus-visible { outline: none; stroke: #a24c15; stroke-width: 5px; }
-path.corridor:hover, path.corridor-hit-target:hover + path.corridor { stroke-opacity: .50; stroke-width: 14px; }
-path.corridor.selected-shape { stroke: #172a33; stroke-opacity: .60; stroke-width: 17px; }
-path.corridor:focus-visible { stroke: #a24c15; stroke-opacity: .60; stroke-width: 17px; }
+path.corridor:hover, path.corridor-hit-target:hover + path.corridor { stroke-opacity: .50; stroke-width: calc(var(--corridor-width) * 1.08); }
+path.corridor.selected-shape { stroke: #172a33; stroke-opacity: .60; stroke-width: calc(var(--corridor-width) * 1.3); }
+path.corridor:focus-visible { stroke: #a24c15; stroke-opacity: .60; stroke-width: calc(var(--corridor-width) * 1.3); }
 .legend { display: flex; flex-wrap: wrap; gap: .5rem 1.4rem; padding-top: .8rem; font-size: .8rem; }
 .legend span { display: flex; align-items: center; gap: .4rem; }
 .swatch { display: inline-block; width: 20px; height: 16px; border: 2px dashed #466773; background: #dce9ec; }
