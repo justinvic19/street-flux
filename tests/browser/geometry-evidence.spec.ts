@@ -107,6 +107,9 @@ test('synthetic: removing geometry retains the location explanation and document
   await expect(explanation).toContainText('Synthetic extent unsupported; no shape is shown.');
   await expect(explanation.getByRole('link', { name: 'Synthetic evidence', exact: true })).toHaveAttribute('href', 'https://example.org/evidence#page=2');
   await expect(explanation).toContainText('PDF p.2, section 1');
+  const design = page.getByRole('region', { name: 'Design context' });
+  await expect(design.getByRole('link', { name: 'Synthetic proposal design report' })).toHaveAttribute('href', 'https://example.org/evidence');
+  await expect(design).toContainText('Synthetic proposal design context.');
   await expect(page.getByRole('heading', { name: 'Sources and interpretation', exact: true })).toBeVisible();
   await explanation.screenshot({ path: 'test-results/synthetic-missing-geometry.png' });
 });

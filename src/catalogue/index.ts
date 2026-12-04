@@ -7,6 +7,7 @@ const date = z.union([day, z.string().regex(/^\d{4}-(0[1-9]|1[0-2])$/), z.string
 const url = z.url({ protocol: /^https?$/ });
 const sources = z.array(text).min(1);
 const claim = z.object({ text, sources });
+const accessAttempt = z.object({ date: day, outcome: text });
 export const coordinateSchema = z.tuple([z.number().min(-180).max(180), z.number().min(-90).max(90)]);
 const rawShapeSchema = z.discriminatedUnion('type', [
   z.object({ type: z.literal('LineString'), coordinates: z.array(coordinateSchema).min(2) }),
@@ -47,10 +48,15 @@ const schema = z.object({
       meaning: text,
       evidence: z.array(claim.extend({
         locator: text, pdfPage: z.number().int().positive().optional(), sourceLinkLabel: text.optional(), checked: day,
-        accessAttempt: z.object({ date: day, outcome: text }).optional(),
+        accessAttempt: accessAttempt.optional(),
       })).min(1),
       method: text, limits: text,
     }).optional(),
+    designContext: z.array(z.object({
+      sourceId: text, sourceLinkLabel: text, locator: text, pdfPage: z.number().int().positive().optional(),
+      depiction: text, version: text, caption: text, limits: text, eventDate: date.nullable(),
+      evidenceRecorded: day, accessAttempt: accessAttempt.optional(), imageRights: text.optional(),
+    })).min(1).optional(),
   })),
 });
 
@@ -96,6 +102,9 @@ export function validateCatalogue(input: unknown): Validation {
     }
     unique(record.history, `${path}.history`);
     checkReferences(record, `records.${index}`);
+    record.designContext?.forEach((context, i) => {
+      if (!sourceIds.has(context.sourceId)) errors.push({ path: `${path}.designContext.${i}.sourceId`, message: `Unknown source: ${context.sourceId}` });
+    });
     const historyIds = new Set(record.history.map(event => event.id));
     record.history.forEach((event, j) => {
       if (event.follows && !historyIds.has(event.follows)) errors.push({ path: `records.${index}.history.${j}.follows`, message: `Unknown history event: ${event.follows}` });

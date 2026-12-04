@@ -144,6 +144,7 @@ function Detail({ entry, sources }: { entry: Entry; sources: Catalogue['sources'
     }
   }
   collect(r); collect(entry.participation);
+  r.designContext?.forEach(context => used.add(context.sourceId));
   const cited = sources.filter(s => used.has(s.id));
   const citations = (ids: string[]) => <span className="citations">{ids.map(id => <a key={id} href={`#source-${id}`}>[{sources.find(s => s.id === id)?.title ?? id}]</a>)}</span>;
   const invitation = entry.participation;
@@ -157,6 +158,7 @@ function Detail({ entry, sources }: { entry: Entry; sources: Catalogue['sources'
       {r.applications.length > 0 && <p className="application-refs">{r.applications.map(a => `${a.authority}: ${a.reference}`).join(' · ')}</p>}
       <h3>What is uncertain</h3>
       <ul className="uncertainties">{r.uncertainty.map((claim, i) => <li key={i}>{claim.text}{citations(claim.sources)}</li>)}</ul>
+      {r.designContext && <DesignContext entries={r.designContext} sources={sources} />}
       <LocationExplanation record={r} label={entry.geometryLabel} sources={sources} />
       <h3>History and earlier versions</h3>
       <ol className="history">{r.history.map(event => <li key={event.id} id={`history-${event.id}`}><time>{formatDate(event.date)}</time><strong>{event.relationship}</strong><p>{event.text}</p>{event.follows && <a className="history-link" href={`#history-${event.follows}`}>Related earlier event: {formatDate(r.history.find(e => e.id === event.follows)?.date ?? null)}</a>}{citations(event.sources)}</li>)}</ol>
@@ -172,6 +174,31 @@ function Detail({ entry, sources }: { entry: Entry; sources: Catalogue['sources'
       <ul>{cited.map(s => <li id={`source-${s.id}`} key={s.id}><a href={s.url}>{s.title}</a><p>{s.publisher} · Published/updated: {formatDate(s.published)} · Checked: {formatDate(s.checked)}</p><p>{s.locator}</p><p className="reuse">{s.reuse}</p></li>)}</ul>
     </section>
   </>;
+}
+
+function DesignContext({ entries, sources }: {
+  entries: NonNullable<Catalogue['records'][number]['designContext']>;
+  sources: Catalogue['sources'];
+}) {
+  return <section className="evidence" aria-labelledby="design-context-title">
+    <h3 id="design-context-title">Design context</h3>
+    <ul>{entries.map((context, index) => {
+      const source = sources.find(s => s.id === context.sourceId)!; // Validated catalogue reference.
+      const href = context.pdfPage ? `${source.url.split('#')[0]}#page=${context.pdfPage}` : source.url;
+      return <li key={index}>
+        <a href={href}>{context.sourceLinkLabel}</a>
+        <p>{context.locator}</p>
+        <p><strong>{context.depiction}</strong> · {context.version}</p>
+        <p>{context.caption}</p>
+        <p>{context.limits}</p>
+        <p>{source.publisher} · Published or updated: {formatDate(source.published)}</p>
+        <p>Design or event date: {formatDate(context.eventDate)}</p>
+        <p>Source record checked: {formatDate(source.checked)} · Design evidence recorded: {formatDate(context.evidenceRecorded)}</p>
+        {context.accessAttempt && <p>Access attempt on {formatDate(context.accessAttempt.date)}. {context.accessAttempt.outcome}</p>}
+        {context.imageRights && <p className="reuse">{context.imageRights}</p>}
+      </li>;
+    })}</ul>
+  </section>;
 }
 
 function LocationExplanation({ record, label, sources }: { record: Catalogue['records'][number]; label: string; sources: Catalogue['sources'] }) {

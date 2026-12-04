@@ -47,6 +47,19 @@
         "method": "We joined six selected OpenStreetMap street segments. StreetFlux chose the endpoints. The line’s width on screen is a map symbol. It gives no measurement on the ground.",
         "limits": "The checked evidence does not establish a road layout, closure, scheme endpoints, scheme width or which properties would be affected."
       },
+      "designContext": [{
+        "sourceId": "rbc:S1",
+        "sourceLinkLabel": "June 2026 Draft Delivery Plan — Friar Street investigation",
+        "locator": "Friar Street column, printed p.18",
+        "pdfPage": 18,
+        "depiction": "Written initiative description",
+        "version": "June 2026 committee attachment",
+        "caption": "No relevant illustration for this initiative has been verified. The plan describes an investigation into possible changes to Friar Street. The checked material leaves the street design open.",
+        "limits": "Earlier graphics were not checked. The separate 35–39 Friar Street application and earlier traffic-order drawings concern other work.",
+        "eventDate": "2026-06",
+        "evidenceRecorded": "2026-12-02",
+        "accessAttempt": { "date": "2026-11-26", "outcome": "The request was refused (HTTP 403), so the document could not be checked again." }
+      }],
       "geometry": null
     },
     {
@@ -76,6 +89,18 @@
         "method": "The highlight uses the checked OpenStreetMap outline of the existing mall when available. The earlier editorial rectangle used reference points for the mall, Queens Walk and Düsseldorf Way and remains in the geometry download as historical provenance.",
         "limits": "The map highlights the existing mall for orientation. The proposal concerns part of the site, and the whole outline does not mean the whole mall changes. The map does not show the proposed works footprint, demolition extent or impact area. Aligning and reusing the ground-floor application boundary shown in the officer report still needs verification."
       },
+      "designContext": [{
+        "sourceId": "rbc:S2",
+        "sourceLinkLabel": "Broad Street Mall officer report PL/24/0173 — proposed-scheme illustration",
+        "locator": "Section 6.23",
+        "depiction": "Proposal visualisation",
+        "version": "Scheme illustrated in the April 2025 officer report",
+        "caption": "Section 6.23 shows what the proposed redevelopment might look like. The ground-floor red-line location plan on printed p.12, section 2.2, is separate evidence about the application boundary.",
+        "limits": "Whether this illustration matches the current design after the October 2025 access amendment is unconfirmed. The illustration cannot establish the boundary or show whether work has taken place.",
+        "eventDate": null,
+        "evidenceRecorded": "2026-12-02",
+        "imageRights": "Embedding permission and image credit are unverified."
+      }],
       "geometry": null
     },
     {
@@ -102,6 +127,33 @@
         "method": "The highlight uses the checked OpenStreetMap outline of the existing Hexagon when available. The earlier editorial rectangle used the Hexagon and Queens Walk as reference points and remains in the geometry download as historical provenance.",
         "limits": "The current extension footprint and walkway alignment remain unverified. The existing Hexagon outline gives no application boundary, demolition extent or impact area."
       },
+      "designContext": [
+        {
+          "sourceId": "rbc:S7-project",
+          "sourceLinkLabel": "Council Hexagon project page — revised proposals",
+          "locator": "Revised proposals on the project page",
+          "depiction": "Proposal visualisation",
+          "version": "January 2025 revised studio extension",
+          "caption": "The council project page explains and illustrates the revised studio extension, which removes the third floor from the earlier proposal.",
+          "limits": "Design illustrations describe the proposal. The separate council construction update of 7 October 2026 contains dated construction photographs. The illustrations establish neither completed work nor a surveyed footprint.",
+          "eventDate": "2025-01-08",
+          "evidenceRecorded": "2026-12-02",
+          "imageRights": "Embedding permission and image credit are unverified."
+        },
+        {
+          "sourceId": "rbc:S6",
+          "sourceLinkLabel": "Hexagon variation report PL/24/1392 — revised proposal drawings",
+          "locator": "Printed pp.3–4, sections 3.1–3.6",
+          "pdfPage": 3,
+          "depiction": "Proposal drawings",
+          "version": "January 2025 variation",
+          "caption": "The variation report describes and illustrates the revised studio extension. The appended original report later in the PDF describes the earlier scheme.",
+          "limits": "The drawings show a proposal. The current extension footprint and completion remain unverified.",
+          "eventDate": "2025-01-08",
+          "evidenceRecorded": "2026-12-02",
+          "imageRights": "Embedding permission and image credit are unverified."
+        }
+      ],
       "geometry": null
     }
   ]
