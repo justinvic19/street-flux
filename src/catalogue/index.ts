@@ -24,7 +24,7 @@ export const shapeSchema = rawShapeSchema.superRefine((shape, ctx) => {
   }
 });
 const geometry = z.object({
-  shape: rawShapeSchema, role: z.enum(['approximate location', 'site boundary', 'building footprint', 'impact area']),
+  shape: rawShapeSchema, role: z.enum(['approximate location', 'site boundary', 'building footprint', 'existing place reference', 'impact area']),
   inferred: z.boolean(), label: text, source: text, sourceCrs: z.literal('WGS84 geographic degrees'),
   transformation: text, checked: day, limits: text,
 });

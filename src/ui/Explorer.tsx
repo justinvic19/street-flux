@@ -75,9 +75,9 @@ export function Explorer({ catalogue, locationId, asOfDate, mapConfig, discovery
         <section aria-labelledby="map-title" className="map-section">
           <h2 id="map-title" className="visually-hidden">Where change is being considered</h2>
           <div className="map-frame"><MapFailure><Suspense fallback={<p>Loading map… The list is ready to use.</p>}><MapView entries={model.entries} observations={observations} meetingLabels={meetingLabels} itemLabels={itemLabels} fixtureLabel={fixtureLabel} selectedChange={panel.selection} panelOpen={panel.open} panelRef={panelBox} config={mapConfig} onSelect={select} /></Suspense></MapFailure></div>
-          <p className="map-note" id="map-geometry" tabIndex={-1}>Dashed shapes are approximate locations, not site, demolition or impact boundaries. Numbers match the list. Dark outline = selected. Corridor width is a screen symbol, not an affected area.</p>
-          <div className="legend"><span><i className="swatch" />Delivery unverified</span><span><i className="swatch strong" />Work reported (dated)</span>{observations.length > 0 && <span><i className="swatch reference-swatch" />Existing reference from an agenda match</span>}</div>
-          <p className="map-note">Sparse existing-place reference, checked {formatDate(mapConfig.checked)}. <a href={mapConfig.referenceDownload} download="reading-reference.geojson">Reference GeoJSON</a> · <a href={mapConfig.indicativeDownload} download="reading-indicative-geometry.geojson">Indicative GeoJSON</a> · <a href="https://opendatacommons.org/licenses/odbl/1-0/">ODbL 1.0</a></p>
+          <p className="map-note" id="map-geometry" tabIndex={-1}>Building references locate related changes using existing outlines. Proposed works, application boundaries, demolition and impact areas require separate evidence. Corridor width is a screen symbol. Numbers match the list. Dark outline = selected.</p>
+          <div className="legend"><span><i className="swatch building-reference-swatch" />Existing building reference</span><span><i className="swatch corridor-swatch" />Indicative corridor</span><span><i className="swatch" />Delivery unverified</span><span><i className="swatch strong" />Work reported (dated)</span>{observations.length > 0 && <span><i className="swatch reference-swatch" />Existing reference from an agenda match</span>}</div>
+          <p className="map-note">{mapConfig.checked && <>Sparse existing-place reference, checked {formatDate(mapConfig.checked)}. </>}<a href={mapConfig.referenceDownload} download="reading-reference.geojson">Reference GeoJSON</a> · <a href={mapConfig.indicativeDownload} download="reading-indicative-geometry.geojson">Corridor and historical rectangles GeoJSON</a> · <a href="https://opendatacommons.org/licenses/odbl/1-0/">ODbL 1.0</a></p>
         </section>
         <div className="changes-sheet" ref={panelBox} data-open={panel.open}>
           <div className="panel-actions">
@@ -200,7 +200,7 @@ function LocationExplanation({ record, label, sources }: { record: Catalogue['re
         <p>Location evidence checked: {formatDate(evidence.checked)}</p>
         {evidence.accessAttempt && <p>Access attempt on {formatDate(evidence.accessAttempt.date)}. {evidence.accessAttempt.outcome}</p>}
       </div>)}
-      <h4>How we drew it</h4><p>{explanation.method}</p>
+      <h4>Where the shape comes from</h4><p>{explanation.method}</p>
       <h4>What remains unknown</h4><p>{explanation.limits}</p>
       {geometry && <details><summary>Technical geometry provenance</summary>{provenance}</details>}
     </> : <><h4>{label}</h4>{provenance ?? <p>No usable geometry is available. The evidence remains accessible here.</p>}</>}

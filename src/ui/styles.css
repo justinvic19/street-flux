@@ -56,18 +56,24 @@ h4 { font-size: .85rem; text-transform: uppercase; letter-spacing: .08em; color:
 .leaflet-tooltip.reference-label { background: transparent; box-shadow: none; border: 0; color: #4b6169; font: 11px/1.3 'Segoe UI', sans-serif; text-shadow: 0 0 3px #fff, 0 0 3px #fff; }
 .area-mark { fill-opacity: .18; }
 .area-mark:is(:hover, :focus-visible, .selected-shape) { fill-opacity: .35; }
-.selected-shape:not(.area-mark) { filter: drop-shadow(0 0 1px #fff) drop-shadow(0 0 2px #24363d); }
+.selected-shape:not(.area-mark, .corridor) { filter: drop-shadow(0 0 1px #fff) drop-shadow(0 0 2px #24363d); }
 .selected-shape:not(.corridor) { stroke: #172a33; stroke-width: 4px; }
 .map-short-label { display: none; }
 .compact-map .map-full-label { display: none; }
 .compact-map .map-short-label { display: inline; }
-path.corridor.selected-shape, path.corridor:focus-visible { stroke-width: 13px; }
+path.corridor { stroke-opacity: .38; stroke-linecap: butt; }
+path.corridor-hit-target { pointer-events: stroke; }
 .overlap-choices { position: relative; z-index: 500; padding: 1rem; background: #fff; border-top: 1px solid #7d9398; }
 .overlap-choices button { display: block; width: 100%; padding: .5rem; margin-top: .4rem; text-align: left; background: #eaf0ed; color: #24363d; border: 1px solid #7d9398; }
 path.proposal-shape:focus-visible { outline: none; stroke: #a24c15; stroke-width: 5px; }
+path.corridor:hover, path.corridor-hit-target:hover + path.corridor { stroke-opacity: .50; stroke-width: 14px; }
+path.corridor.selected-shape { stroke: #172a33; stroke-opacity: .60; stroke-width: 17px; }
+path.corridor:focus-visible { stroke: #a24c15; stroke-opacity: .60; stroke-width: 17px; }
 .legend { display: flex; flex-wrap: wrap; gap: .5rem 1.4rem; padding-top: .8rem; font-size: .8rem; }
 .legend span { display: flex; align-items: center; gap: .4rem; }
 .swatch { display: inline-block; width: 20px; height: 16px; border: 2px dashed #466773; background: #dce9ec; }
+.building-reference-swatch { border-style: dotted; }
+.corridor-swatch { height: 0; border-width: 2px 0 0; }
 .swatch.strong { background: #286576; }
 .map-note { font-size: .75rem; color: #46616b; margin-top: .6rem; }
 .detail-heading h2 { font: 400 clamp(1.8rem, 3vw, 2.6rem)/1.2 Georgia, serif; }

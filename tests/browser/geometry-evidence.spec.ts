@@ -21,7 +21,7 @@ test('Friar Street distinguishes the corridor and the dated documentary evidence
   const listText = await explanation.innerText();
   const map = page.getByRole('region', { name: 'Where change is being considered' });
   const mapChoice = map.getByRole('button', { name: 'Select Friar Street enhancements on map' });
-  const mapLabel = map.getByText('Indicative corridor', { exact: true });
+  const mapLabel = map.getByLabel('Interactive map of indicative locations').getByText('Indicative corridor', { exact: true });
   await expect(mapLabel).toBeVisible();
   await page.getByRole('button', { name: 'Back to all changes' }).click();
   await page.getByRole('button', { name: 'Broad Street Mall', exact: true }).click();
@@ -72,17 +72,17 @@ test('Friar Street evidence remains keyboard reachable with 200% text at 320px w
   expect((await new AxeBuilder({ page }).withTags(['wcag2a', 'wcag2aa', 'wcag21aa', 'wcag22aa']).analyze()).violations).toEqual([]);
 });
 
-test('mall map and list explain the approximate rectangle and link its documentary location evidence', async ({ page }) => {
+test('mall map and list explain the existing building reference and link its documentary location evidence', async ({ page }) => {
   await page.clock.setFixedTime(new Date('2028-01-01T12:00:00Z'));
   await page.goto('/');
   await page.getByRole('button', { name: 'Broad Street Mall', exact: true }).click();
   const explanation = page.getByRole('region', { name: 'Why this shape?' });
-  await expect(explanation).toContainText('Approximate location of the southern part of Broad Street Mall and nearby public space.');
-  await expect(explanation).toContainText('The officer report describes the southern part of the mall and nearby public realm. It does not supply this rectangle.');
+  await expect(explanation).toContainText('The existing Broad Street Mall building provides a reference for locating the proposal, which concerns the southern part of the mall and nearby public space.');
+  await expect(explanation).toContainText('The officer report describes the southern part of the mall and nearby public realm.');
   await expect(explanation).toContainText('PDF p.12, section 2.2 (cover counted as page 1)');
   await expect(explanation).toContainText('Location evidence checked: 26 November 2026');
-  await expect(explanation).toContainText('We drew a simplified rectangle using OpenStreetMap reference points for the mall, Queens Walk and Düsseldorf Way. Its edges are editorial choices.');
-  await expect(explanation).toContainText('The exact scheme extent is not established by this shape. It is not an official site boundary, building footprint, demolition extent or impact area, and does not mean the whole mall will be replaced.');
+  await expect(explanation).toContainText('The highlight uses the checked OpenStreetMap outline of the existing mall when available.');
+  await expect(explanation).toContainText('The proposal concerns part of the site, and the whole outline does not mean the whole mall changes. The map does not show the proposed works footprint, demolition extent or impact area. Aligning and reusing the ground-floor application boundary shown in the officer report still needs verification.');
   const report = explanation.getByRole('link', { name: 'Broad Street Mall officer report', exact: true });
   await expect(report).toHaveAttribute('href', 'https://democracy.reading.gov.uk/documents/s35462/ABB-24-0173-Broad%20Street%20Mall%20-%20APPENDIX%201.pdf#page=12');
   const listText = await explanation.innerText();
@@ -90,6 +90,8 @@ test('mall map and list explain the approximate rectangle and link its documenta
   await expect(explanation).toHaveText(listText, { useInnerText: true });
   await explanation.getByText('Technical geometry provenance', { exact: true }).click();
   await expect(explanation).toContainText('reading-reference.geojson');
+  await expect(explanation).toContainText('osm-way-41422149 v19');
+  await expect(explanation).toContainText('© OpenStreetMap contributors');
   await expect(explanation).toContainText('Geometry checked: 1 November 2026');
   await expect(page.getByRole('link', { name: 'Reference GeoJSON', exact: true })).toBeVisible();
   await explanation.screenshot({ path: 'test-results/mall-geometry-desktop.png' });
@@ -134,18 +136,18 @@ test('mall explanation remains keyboard accessible and readable with 200% text a
   await page.screenshot({ path: 'test-results/mall-geometry-narrow-provenance.png' });
 });
 
-test('theatre map and list explain the approximate rectangle and distinguish the original report from the revision', async ({ page }) => {
+test('theatre map and list explain the existing building reference and distinguish the original report from the revision', async ({ page }) => {
   await page.clock.setFixedTime(new Date('2028-01-01T12:00:00Z'));
   await page.goto('/');
   await page.getByRole('button', { name: 'Hexagon Studio Theatre', exact: true }).click();
   const explanation = page.getByRole('region', { name: 'Why this shape?' });
-  await expect(explanation).toContainText(/Approximate location of the studio extension next to the Hexagon/);
+  await expect(explanation).toContainText(/The existing Hexagon building provides a reference for locating the proposed studio extension/);
   await expect(explanation).toContainText(/appended original report.*north-side back-of-house area.*west of Queens Walk/);
   await expect(explanation).toContainText('PDF pp.15–16, appended original report, sections 19.1, 20.1 and 20.2 (cover counted as page 1)');
   await expect(explanation).toContainText(/variation report.*shifting the bulk of the extension west/);
   await expect(explanation).toContainText('PDF p.3, variation report, section 3.1 (cover counted as page 1)');
   await expect(explanation).toContainText(/OpenStreetMap.*existing Hexagon.*Queens Walk/);
-  await expect(explanation).toContainText(/we chose the edges of the rectangle/i);
+  await expect(explanation).toContainText(/earlier editorial rectangle.*historical provenance/i);
   await expect(explanation).toContainText(/current extension footprint and walkway alignment remain unverified/);
   const checks = explanation.getByText('Location evidence checked: 26 November 2026', { exact: true });
   await expect(checks).toHaveCount(2);
@@ -167,7 +169,7 @@ test('theatre map and list explain the approximate rectangle and distinguish the
   await expect(originalReport).toHaveAttribute('href', `${reportUrl}#page=15`);
   await expect(variationReport).toHaveAttribute('href', `${reportUrl}#page=3`);
   const map = page.getByRole('region', { name: 'Where change is being considered' });
-  const approximation = map.getByText(/Dashed shapes are approximate locations/);
+  const approximation = map.getByText(/Building references locate related changes using existing outlines/);
   await expect(approximation).toBeVisible();
   await map.screenshot({ path: 'test-results/theatre-geometry-overview.png' });
   await map.getByRole('button', { name: 'Zoom to selected location', exact: true }).click();
@@ -176,6 +178,8 @@ test('theatre map and list explain the approximate rectangle and distinguish the
   await map.screenshot({ path: 'test-results/theatre-geometry-site.png' });
   await explanation.getByText('Technical geometry provenance', { exact: true }).click();
   await expect(explanation).toContainText('Coordinate/reference source: reading-reference.geojson');
+  await expect(explanation).toContainText('osm-way-41424282 v15');
+  await expect(explanation).toContainText('© OpenStreetMap contributors');
   await expect(explanation).toContainText('Geometry checked: 1 November 2026');
   await explanation.screenshot({ path: 'test-results/theatre-geometry-desktop.png' });
 });

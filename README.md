@@ -61,7 +61,7 @@ Date-sensitive browser expectations are fixed at 1 November 2026. Later dates an
 
 - [Reading curation](data/reading/README.md) contains source-specific transcription and interpretation. Source checks remain dated **1 November 2026**; implementation did not re-audit current council status.
 - `src/catalogue` validates data; `src/exploration` produces deterministic dated presentation; `src/ui` renders it; `src/app` supplies Reading data/configuration. Only `MapView.tsx` imports Leaflet.
-- The canonical [reference](docs/design/reading-reference.geojson) and [indicative geometry](docs/design/reading-indicative-geometry.geojson) are downloadable unchanged from the app, retaining OSM/ODbL attribution and object/node provenance. No council documents/images are bundled.
+- The app highlights the existing Broad Street Mall and Hexagon outlines from the checked [reference extract](docs/design/reading-reference.geojson). The [corridor and historical rectangles](docs/design/reading-indicative-geometry.geojson) file retains the displayed Friar Street corridor and the earlier editorial rectangles. Both downloads retain OSM/ODbL attribution and object/node provenance. No council documents/images are bundled.
 - [Runtime software notices](public/THIRD_PARTY_NOTICES.txt) remain separate from geometry attribution and source reuse conditions.
 - Mall issued permission/delivery, theatre issued variation, response-form operation, precise geometry and resident usefulness remain unresolved. The [first-slice record](docs/plans/0001-first-development.md) records verification and gaps.
 

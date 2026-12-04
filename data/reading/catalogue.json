@@ -58,7 +58,7 @@
       "category": { "original": "Planned", "interpretation": "Reading curation: documented proposal. This source category does not establish current permission or construction.", "sources": ["rbc:S1"] },
       "uncertainty": [
         { "text": "Unresolved affordable-housing conflict: the draft Delivery Plan states 12.5%; the officer report states 10.1%. Neither is selected as current fact without amendment evidence.", "sources": ["rbc:S1", "rbc:S2"] },
-        { "text": "Live register access was unsuccessful. This does not prove that no later decision exists. Ground and basement extents differ; the approximate map area is not a demolition extent.", "sources": ["rbc:S2", "rbc:S9"] }
+        { "text": "Live register access was unsuccessful. This does not prove that no later decision exists. Ground and basement extents differ. The existing building reference does not show demolition extent.", "sources": ["rbc:S2", "rbc:S9"] }
       ],
       "history": [
         { "id": "mall:182137-granted", "date": "2021-12-06", "text": "Earlier application 182137: permission granted.", "sources": ["rbc:S2"], "follows": null, "relationship": "earlier proposal" },
@@ -71,10 +71,10 @@
       "participationId": "rbc:vision-2026", "participationContext": "The Vision invitation concerns town-centre priorities. No current application-comment window has been verified. Check the council register for documents using PL/24/0173; this is not a verified route to comment now.",
       "documentRoute": { "url": "https://www.reading.gov.uk/planning-and-building-control/planning-applications/search-planning-applications/", "label": "Check council planning documents — PL/24/0173", "sources": ["rbc:S9"] },
       "locationExplanation": {
-        "meaning": "Approximate location of the southern part of Broad Street Mall and nearby public space.",
-        "evidence": [{ "text": "The officer report describes the southern part of the mall and nearby public realm. It does not supply this rectangle.", "sources": ["rbc:S2"], "locator": "PDF p.12, section 2.2 (cover counted as page 1)", "pdfPage": 12, "checked": "2026-11-26" }],
-        "method": "We drew a simplified rectangle using OpenStreetMap reference points for the mall, Queens Walk and Düsseldorf Way. Its edges are editorial choices.",
-        "limits": "The exact scheme extent is not established by this shape. It is not an official site boundary, building footprint, demolition extent or impact area, and does not mean the whole mall will be replaced."
+        "meaning": "The existing Broad Street Mall building provides a reference for locating the proposal, which concerns the southern part of the mall and nearby public space.",
+        "evidence": [{ "text": "The officer report describes the southern part of the mall and nearby public realm.", "sources": ["rbc:S2"], "locator": "PDF p.12, section 2.2 (cover counted as page 1)", "pdfPage": 12, "checked": "2026-11-26" }],
+        "method": "The highlight uses the checked OpenStreetMap outline of the existing mall when available. The earlier editorial rectangle used reference points for the mall, Queens Walk and Düsseldorf Way and remains in the geometry download as historical provenance.",
+        "limits": "The map highlights the existing mall for orientation. The proposal concerns part of the site, and the whole outline does not mean the whole mall changes. The map does not show the proposed works footprint, demolition extent or impact area. Aligning and reusing the ground-floor application boundary shown in the officer report still needs verification."
       },
       "geometry": null
     },
@@ -84,7 +84,7 @@
       "permission": { "text": "Original permission recorded for 24 April 2024; revised design authorised by committee on 8 January 2025, with officers empowered to finalise conditions for issue. Issued variation notice and current conditions not checked.", "eventDate": "2025-01-08", "sources": ["rbc:S6", "rbc:S7"] },
       "delivery": { "state": "work-reported", "text": "Roof and connecting walkway reported in place. This is dated physical-progress evidence, not a live construction or completion claim.", "eventDate": "2026-10-07", "sources": ["rbc:S5"] },
       "timing": { "label": "Opening target: spring 2027", "kind": "target", "year": 2027, "text": "Opening to use is a target. Completion date and exact opening day are unknown; public access to the walkway is not established.", "sources": ["rbc:S5"] },
-      "category": { "original": "COMMITED", "interpretation": "Source spelling retained. Stronger map fill comes from the separate October 2026 physical-progress report, not this source category.", "sources": ["rbc:S1"] },
+      "category": { "original": "COMMITED", "interpretation": "Source spelling retained. The October 2026 physical-progress report provides separate evidence about work beside the Hexagon.", "sources": ["rbc:S1"] },
       "uncertainty": [{ "text": "No verified current extension footprint or walkway alignment. The issued variation notice remains unchecked. Removed upper-floor facilities are part of the earlier design, not the revised scheme; historic backstage demolition is not a future site-wide demolition warning.", "sources": ["rbc:S5", "rbc:S6", "rbc:S7"] }],
       "history": [
         { "id": "hexagon:original", "date": "2024-04-24", "text": "Original design: permission 240063 recorded in the later officer report.", "sources": ["rbc:S6"], "follows": null, "relationship": "original design" },
@@ -94,13 +94,13 @@
       ],
       "participationId": "rbc:vision-2026", "participationContext": "No current scheme-specific route verified. The broader Vision invitation may inform cultural priorities; it does not reopen the theatre permission.",
       "locationExplanation": {
-        "meaning": "Approximate location of the studio extension next to the Hexagon.",
+        "meaning": "The existing Hexagon building provides a reference for locating the proposed studio extension beside it.",
         "evidence": [
           { "text": "The appended original report describes the general location beside the Hexagon's north-side back-of-house area, west of Queens Walk.", "sources": ["rbc:S6"], "sourceLinkLabel": "Hexagon Studio Theatre — appended original officer report", "locator": "PDF pp.15–16, appended original report, sections 19.1, 20.1 and 20.2 (cover counted as page 1)", "pdfPage": 15, "checked": "2026-11-26" },
           { "text": "The later variation report describes shifting the bulk of the extension west. That change limits what the earlier report can tell us about the revised design.", "sources": ["rbc:S6"], "sourceLinkLabel": "Hexagon Studio Theatre — variation officer report", "locator": "PDF p.3, variation report, section 3.1 (cover counted as page 1)", "pdfPage": 3, "checked": "2026-11-26" }
         ],
-        "method": "We chose the edges of the rectangle using OpenStreetMap's outline of the existing Hexagon and the position of Queens Walk as references.",
-        "limits": "The rectangle is a guide to the general location. The current extension footprint and walkway alignment remain unverified."
+        "method": "The highlight uses the checked OpenStreetMap outline of the existing Hexagon when available. The earlier editorial rectangle used the Hexagon and Queens Walk as reference points and remains in the geometry download as historical provenance.",
+        "limits": "The current extension footprint and walkway alignment remain unverified. The existing Hexagon outline gives no application boundary, demolition extent or impact area."
       },
       "geometry": null
     }

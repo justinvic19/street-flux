@@ -17,7 +17,7 @@ test('checked specification: theatre discovery retains dated work, seasonal targ
   expect(result.entries.map(e => e.name)).toEqual(['Friar Street enhancements', 'Broad Street Mall', 'Hexagon Studio Theatre']);
   expect(result.mapEntries).toHaveLength(3);
   expect(result.selected).toMatchObject({
-    deliveryLabel: 'Work reported · 7 October 2026', timingLabel: 'Opening target: spring 2027', geometryLabel: 'Approximate area',
+    deliveryLabel: 'Work reported · 7 October 2026', timingLabel: 'Opening target: spring 2027', geometryLabel: 'Existing building reference',
     record: { permission: { eventDate: '2025-01-08' }, timing: { year: 2027 }, history: expect.arrayContaining([
       expect.objectContaining({ date: '2024-04-24', relationship: 'original design' }),
       expect.objectContaining({ date: '2025-01-08', relationship: 'revises earlier design' }),

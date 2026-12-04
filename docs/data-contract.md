@@ -18,7 +18,7 @@ Status: initial invariants; define an executable schema with the first checked s
 
 ## Geometry
 
-- Record whether geometry describes a site boundary, building footprint, impact area, or approximate location.
+- Record whether geometry describes a site boundary, building footprint, existing place reference, impact area, or approximate location. An existing place reference locates the associated change using mapped geography. Establish proposed works and their extent separately.
 - Record its source, original coordinate reference system when known, any transformation, and whether it is source-provided or inferred.
 - Validate coordinate order, coordinate reference system, and geometry validity before displaying imported data.
 - Missing geometry is allowed as missing information. Never invent a precise polygon to fill a gap.

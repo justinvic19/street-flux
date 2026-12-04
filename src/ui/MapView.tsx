@@ -13,13 +13,13 @@ export type MapConfig = {
   reference: FeatureCollection<LineString | Polygon>;
   bounds: [[number, number], [number, number]];
   navigationBounds: [[number, number], [number, number]];
-  checked: string; referenceDownload: string; indicativeDownload: string;
+  checked: string | null; referenceDownload: string; indicativeDownload: string;
   labelDirections?: { [id: string]: 'left' | 'right' | 'top' | 'bottom' };
   referenceLabels?: string[];
 };
 type Props = { entries: Entry[]; observations: AgendaObservation[]; meetingLabels: ReadonlyMap<string, string>; itemLabels: ReadonlyMap<string, string>; fixtureLabel?: string; selectedChange: { id: string } | null; panelOpen: boolean; panelRef: RefObject<HTMLDivElement | null>; config: MapConfig; onSelect: (id: string) => void };
 type MapPart = { shape: Point | LineString | Polygon; showLabel: boolean };
-type MapEntry = { id: string; name: string; meetingLabel?: string; fixtureLabel?: string; geometryLabel: string; deliveryEmphasis: boolean; reference: boolean; parts: MapPart[] };
+type MapEntry = { id: string; name: string; meetingLabel?: string; fixtureLabel?: string; geometryLabel: string; deliveryEmphasis: boolean; reference: 'building' | 'agenda' | null; parts: MapPart[] };
 type Path = { id: string; layer: L.GeoJSON; element: Element };
 type StreetBackgroundProblem = 'partial' | 'unavailable' | null;
 const streetBackgroundMessage = {
@@ -129,12 +129,12 @@ export default function MapView({ entries, observations, meetingLabels, itemLabe
   useEffect(() => {
     const bounds = (value: MapConfig['bounds']) => L.latLngBounds(value.map(([lng, lat]) => L.latLng(lat, lng)));
     const mappedEntries: MapEntry[] = [
-      ...entries.map(entry => ({ id: entry.id, name: entry.name, geometryLabel: entry.geometryLabel, deliveryEmphasis: entry.deliveryEmphasis,
-        reference: false, parts: entry.record.geometry ? [{ shape: entry.record.geometry.shape, showLabel: true }] : [] })),
-      ...observations.map(record => ({ id: record.id, name: observationName(record), fixtureLabel,
+      ...entries.map<MapEntry>(entry => ({ id: entry.id, name: entry.name, geometryLabel: entry.geometryLabel, deliveryEmphasis: entry.deliveryEmphasis,
+        reference: entry.record.geometry?.role === 'existing place reference' ? 'building' : null, parts: entry.record.geometry ? [{ shape: entry.record.geometry.shape, showLabel: true }] : [] })),
+      ...observations.map<MapEntry>(record => ({ id: record.id, name: observationName(record), fixtureLabel,
         meetingLabel: [formatDate(record.meetingDate), meetingLabels.get(record.id), itemLabels.get(record.id)].filter(Boolean).join(' · '),
         geometryLabel: matchLabel(record), deliveryEmphasis: false,
-        reference: true, parts: record.match.features.map((feature, index) => ({ shape: feature.geometry,
+        reference: 'agenda', parts: record.match.features.map((feature, index) => ({ shape: feature.geometry,
           showLabel: record.match.state === 'possible' ? Boolean(feature.properties.candidateId) : index === 0 })) })),
     ];
     const referenceShapes = observations.flatMap(record => record.match.features);
@@ -176,12 +176,16 @@ export default function MapView({ entries, observations, meetingLabels, itemLabe
       return shape.coordinates.slice(1).some((end, i) => L.LineUtil.pointToSegmentDistance(point, pixel(shape.coordinates[i]), pixel(end)) <= 10);
     };
     for (const [index, entry] of mappedEntries.entries()) for (const { shape, showLabel } of entry.parts) {
-      if (!entry.reference && shape.type === 'LineString') L.geoJSON(shape, { interactive: false, style: { color: '#466773', weight: 17, dashArray: '10 7', lineCap: 'butt', opacity: 1 } }).addTo(map);
+      const corridor = entry.reference !== 'agenda' && shape.type === 'LineString';
+      // Keep the corridor selectable between dashes without painting another stroke.
+      const corridorHitTarget = corridor ? L.geoJSON(shape, {
+        style: { weight: 17, opacity: 0, className: 'corridor-hit-target' },
+      }).addTo(map) : null;
       const referenceStyle: L.PathOptions = { color: '#745327', weight: shape.type === 'LineString' ? 6 : 3, fillColor: '#e6d2a5', fillOpacity: .5, dashArray: '3 5', className: 'observation-reference' };
-      const layer = L.geoJSON(shape, { pointToLayer: (_, position) => L.circleMarker(position, { radius: 8 }), style: entry.reference ? referenceStyle : {
-        color: shape.type === 'LineString' ? (entry.deliveryEmphasis ? '#286576' : '#dce9ec') : '#466773', weight: shape.type === 'LineString' ? 13 : 2,
+      const layer = L.geoJSON(shape, { pointToLayer: (_, position) => L.circleMarker(position, { radius: 8 }), style: entry.reference === 'agenda' ? referenceStyle : {
+        color: '#466773', weight: shape.type === 'LineString' ? 13 : 2,
         fillColor: entry.deliveryEmphasis ? '#286576' : shape.type === 'Polygon' ? '#6d959e' : '#dce9ec', fillOpacity: 1,
-        opacity: 1, dashArray: shape.type === 'LineString' ? undefined : '6 5', className: `proposal-shape ${shape.type === 'LineString' ? 'corridor' : ''}`,
+        opacity: 1, dashArray: entry.reference === 'building' ? '3 4' : shape.type === 'LineString' ? '12 5' : '6 5', className: `proposal-shape ${shape.type === 'LineString' ? 'corridor' : ''}`,
       } }).addTo(map);
       if (showLabel) {
         const label = document.createElement('span');
@@ -192,11 +196,13 @@ export default function MapView({ entries, observations, meetingLabels, itemLabe
         label.append(full, short);
         layer.bindTooltip(label, { permanent: true, direction: config.labelDirections?.[entry.id] ?? 'top', className: 'proposal-label', offset: [0, -3] });
       }
-      layer.on('click', (event: L.LeafletMouseEvent) => {
+      const selectOnMap = (event: L.LeafletMouseEvent) => {
         const hit = mappedEntries.filter(candidate => candidate.id === entry.id || candidate.parts.some(part => intersects(part.shape, event.latlng)));
         if (hit.length > 1) setCandidates(hit);
         else { setCandidates([]); onSelect(entry.id); }
-      });
+      };
+      layer.on('click', selectOnMap);
+      corridorHitTarget?.on('click', selectOnMap);
       layer.eachLayer(part => {
         if (!(part instanceof L.Path)) return;
         const element = part.getElement();
@@ -277,7 +283,7 @@ export default function MapView({ entries, observations, meetingLabels, itemLabe
           const map = mapRef.current;
           if (map && selection.current?.isValid()) map.fitBounds(selection.current, { ...mapPadding(map, panelRef.current, 50, 65), maxZoom: 19, animate: false });
         }}>Zoom to selected location</button>
-        <a className="mobile-map-key" href="#map-geometry">Approximate locations</a>
+        <a className="mobile-map-key" href="#map-geometry">Map shape key</a>
       </div>
     </div>
     <p className="map-background-status" role="status" aria-label="Street background">{streetBackgroundProblem ? streetBackgroundMessage[streetBackgroundProblem] : ''}</p>
