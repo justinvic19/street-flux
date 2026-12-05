@@ -81,3 +81,19 @@ test('an unrecognised model prefix is still rejected in the context snapshot', {
 
   await assert.rejects(contextSnapshot(configured), /Unsupported hosted routing role: afk_implementer/);
 });
+
+test('a project may configure both Claude caps and a custom reserve', async t => {
+  const { project, job } = setup(t);
+  project.claudeBudget = { fiveHourCapUsd: 5, weeklyCapUsd: 15, reservePercent: 20 };
+  assert.deepEqual((await job()).claudeBudget, project.claudeBudget);
+
+  project.claudeBudget = { weeklyCapUsd: 15 };
+  await assert.rejects(job(), /Invalid project configuration: claudeBudget/);
+  project.claudeBudget = { fiveHourCapUsd: 0, weeklyCapUsd: 15 };
+  await assert.rejects(job(), /Invalid project configuration: claudeBudget/);
+  project.claudeBudget = { fiveHourCapUsd: 5, weeklyCapUsd: 15, reservePercent: 100 };
+  await assert.rejects(job(), /Invalid project configuration: claudeBudget/);
+
+  delete project.claudeBudget;
+  assert.equal((await job()).claudeBudget, undefined);
+});

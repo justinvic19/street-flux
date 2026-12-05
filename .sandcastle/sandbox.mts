@@ -12,6 +12,7 @@ import { join, basename, dirname, relative, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { isDeepStrictEqual } from 'node:util';
 import { assess, readQuota } from './quota.mts';
+import { meterClaudeInvocation, type ClaudeBudget, type ClaudeInvocation } from './claude-budget.mts';
 import { retainWorkerLock, type Job } from './state.mts';
 import { assertCurrentProject, projectInstructions, readContextFile, roleKinds, type RoleFile, type RoleProvider } from './project.mts';
 
@@ -59,7 +60,7 @@ export async function contextSnapshot(job: Job): Promise<ContextSnapshot> {
   const project = await assertCurrentProject(job);
   const hash = createHash('sha256');
   const add = (label: string, contents: string | Uint8Array) => hash.update(JSON.stringify([label, createHash('sha256').update(contents).digest('hex')]));
-  for (const name of ['project.mts', 'main.mts', 'quota.mts', 'sandbox.mts', 'runner.mts', 'state.mts', 'windows.mjs', 'schedule.ps1', 'Dockerfile', 'package-lock.json']) add(`source:${name}`, await readFile(new URL(name, import.meta.url)));
+  for (const name of ['project.mts', 'main.mts', 'quota.mts', 'claude-budget.mts', 'sandbox.mts', 'runner.mts', 'state.mts', 'windows.mjs', 'schedule.ps1', 'Dockerfile', 'package-lock.json']) add(`source:${name}`, await readFile(new URL(name, import.meta.url)));
   const instructions = await projectInstructions(job.configFile, job);
   const routing = await readContextFile(job.contextRoot, job.routingFile);
   const imageId = await host('docker', ['image', 'inspect', '--format', '{{.Id}}', job.dockerImage]);
@@ -259,7 +260,35 @@ export function provider(
   onSession?: (id: string) => void,
   factories = { codex, claudeCode },
 ) {
-  if (selected.provider === 'claude') return factories.claudeCode(selected.model, { effort: selected.effort });
+  return selectProvider(selected, directory, onSession, factories);
+}
+function selectProvider(
+  selected: Role,
+  directory: string,
+  onSession?: (id: string) => void,
+  factories = { codex, claudeCode },
+  invocation?: ClaudeInvocation,
+) {
+  if (selected.provider === 'claude') {
+    // The explicit Claude mode overrides Sandcastle's default permission-skip flag.
+    const upstream = factories.claudeCode(selected.model, { effort: selected.effort, permissionMode: 'default' });
+    return { ...upstream,
+      buildPrintCommand(options: Parameters<typeof upstream.buildPrintCommand>[0]) {
+        if (!invocation) throw new Error('Claude invocation requires the budget guard.');
+        if (options.resumeSession !== undefined || options.forkSession) throw new Error('Claude budget requires a fresh session.');
+        const built = upstream.buildPrintCommand(options);
+        invocation.start();
+        return built;
+      },
+      buildInteractiveArgs() {
+        throw new Error('Claude budget requires a fresh print-mode invocation.');
+      },
+      parseStreamLine(line: string) {
+        invocation?.observe(line);
+        return upstream.parseStreamLine(line);
+      },
+    };
+  }
   const upstream = factories.codex(selected.model, { effort: selected.effort, approvalsReviewer: 'auto_review', sessionStorage: { hostSessionsDir: join(directory, 'sessions') } });
   return { ...upstream, parseStreamLine(line: string) {
     const events = upstream.parseStreamLine(line);
@@ -272,6 +301,23 @@ export function provider(
     if (!built.command.includes(' -a on-request -s danger-full-access')) throw new Error('Pinned Codex command changed; recheck approval compatibility.');
     return { ...built, command: built.command.replace(' -a on-request -s danger-full-access', ` -c 'approval_policy="on-request"' -c 'sandbox_mode="danger-full-access"'`) };
   } };
+}
+export function runWithProvider(
+  sandbox: Pick<Sandbox, 'run'>,
+  selected: Role,
+  directory: string,
+  options: Omit<Parameters<Sandbox['run']>[0], 'agent'>,
+  onSession?: (id: string) => void,
+  claudeBudget?: ClaudeBudget,
+) {
+  if (selected.provider === 'codex') return sandbox.run({ ...options, agent: provider(selected, directory, onSession) });
+  return meterClaudeInvocation(directory, claudeBudget, invocation => {
+    if (options.resumeSession !== undefined || (options.maxIterations ?? 1) !== 1) {
+      throw new Error('Claude budget requires one fresh print-mode invocation.');
+    }
+    options.signal?.throwIfAborted();
+    return sandbox.run({ ...options, agent: selectProvider(selected, directory, onSession, undefined, invocation) });
+  });
 }
 async function captureInterrupted(sandbox: Sandbox, directory: string, id: string) {
   if (!/^[a-zA-Z0-9-]+$/.test(id)) throw new Error('Invalid captured session identity.');
@@ -405,8 +451,8 @@ export async function runJob(job: Job, directory: string, signal: AbortSignal, s
     await checked(sandbox, directory, 'job-install', job.verification.install.command, job.verification.install.timeoutSeconds * 1000);
     signal.throwIfAborted();
     const selected = snapshot.roles.implementer.selected;
-    result = await sandbox.run({ agent: provider(selected, directory, id => { observedSession = id; }), maxIterations: 1, signal, ...(recovery ? { resumeSession: recovery.sessionId } : {}), logging: { type: 'file', path: join(directory, `job-${Date.now()}.log`) },
-      prompt: `Use the installed $mattpocock-skills:implement-spec to implement only https://github.com/${job.repository}/issues/${job.spec} and its approved tickets ${job.tickets.map(number => `#${number}`).join(", ")}. Preserve existing approved work at ${job.base}; do not repeat completed tickets or reset preserved changes. Continue the dependency frontier using GitHub native dependencies. Follow project AGENTS.md and /home/agent/afk-context/model-routing.md, unchanged upstream TDD and fresh independent Standards/Spec review. The project verification commands are ${JSON.stringify(job.verification.checks)}. Run relevant checks during implementation; the controller will also run these configured checks on any final candidate before offering acceptance. Use ${job.branch} as the existing integration branch, with implementers in separate worktrees under "${workspacePath(job, directory)}/workers". Save durable verification and review evidence under "${workspacePath(job, directory)}/evidence". Pass these paths to every subordinate. On recovery, inspect existing worktree status, branch revisions and evidence before assigning work. Reuse intact worktrees and their branches; stop and report missing expected work or evidence. Return to the integration branch before finishing. Use experiment branches and local integration only. Read /home/agent/afk-context/project-instructions.md for project-specific constraints. Project configuration and instructions do not waive TDD, required independent reviews, explicit pauses, approved scope or human acceptance. No push, main changes, deployment, paid fallback or reset redemption. Stop for a consequential unresolved decision or once the scope is ready for human acceptance. End with the exact final line AFK_READY_FOR_HUMAN ${job.branch} FULL_40_CHARACTER_COMMIT_SHA only when the full approved scope has been verified and independently reviewed; otherwise explain the blocker. Completion wording alone is not human acceptance.` });
+    result = await runWithProvider(sandbox, selected, directory, { maxIterations: 1, signal, ...(recovery ? { resumeSession: recovery.sessionId } : {}), logging: { type: 'file', path: join(directory, `job-${Date.now()}.log`) },
+      prompt: `Use the installed $mattpocock-skills:implement-spec to implement only https://github.com/${job.repository}/issues/${job.spec} and its approved tickets ${job.tickets.map(number => `#${number}`).join(", ")}. Preserve existing approved work at ${job.base}; do not repeat completed tickets or reset preserved changes. Continue the dependency frontier using GitHub native dependencies. Follow project AGENTS.md and /home/agent/afk-context/model-routing.md, unchanged upstream TDD and fresh independent Standards/Spec review. The project verification commands are ${JSON.stringify(job.verification.checks)}. Run relevant checks during implementation; the controller will also run these configured checks on any final candidate before offering acceptance. Use ${job.branch} as the existing integration branch, with implementers in separate worktrees under "${workspacePath(job, directory)}/workers". Save durable verification and review evidence under "${workspacePath(job, directory)}/evidence". Pass these paths to every subordinate. On recovery, inspect existing worktree status, branch revisions and evidence before assigning work. Reuse intact worktrees and their branches; stop and report missing expected work or evidence. Return to the integration branch before finishing. Use experiment branches and local integration only. Read /home/agent/afk-context/project-instructions.md for project-specific constraints. Project configuration and instructions do not waive TDD, required independent reviews, explicit pauses, approved scope or human acceptance. No push, main changes, deployment, paid fallback or reset redemption. Stop for a consequential unresolved decision or once the scope is ready for human acceptance. End with the exact final line AFK_READY_FOR_HUMAN ${job.branch} FULL_40_CHARACTER_COMMIT_SHA only when the full approved scope has been verified and independently reviewed; otherwise explain the blocker. Completion wording alone is not human acceptance.` }, id => { observedSession = id; }, job.claudeBudget);
     capturedSession = result.iterations.at(-1)?.sessionFilePath;
     const actualBranch = await sandbox.exec('git branch --show-current');
     if (actualBranch.exitCode !== 0 || actualBranch.stdout.trim() !== job.branch) throw new Error('Upstream returned on a different integration branch; inspect its preserved work before accepting.');

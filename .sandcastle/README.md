@@ -67,6 +67,17 @@ Readiness fingerprints include runtime source, the image identity, routing files
 
 Dispatch stages the same captured role/policy/instruction bytes that matched readiness and launches Docker using the verified immutable image ID. It does not reread the implementation model after installation. Configured verification commands are also supplied to the implementation workflow and run by the controller against any final candidate revision. A changed commit or dirty worktree prevents that candidate from reaching acceptance.
 
+
+### Claude budget accounting
+
+Set the optional `claudeBudget` object in the job configuration to enable metered Claude dispatch. Supply both `fiveHourCapUsd` and `weeklyCapUsd` as positive finite numbers. The optional `reservePercent` defaults to 15 and accepts values from 0 up to but excluding 100. Without both valid caps, Claude dispatch is blocked. The runner checks both thresholds before each invocation and stops dispatch at or above either cap after applying its reserve. An invocation that starts below the threshold can report spend above it after completion.
+
+The controller keeps `claude-spend.json` in the job's state directory. The ledger survives job reconfiguration in that directory. The five-hour window rolls continuously, and the calendar week starts Monday at 00:00 UTC. Both windows place each result at the time the runner receives it. Keep the same state directory to carry its accounting forward.
+
+The runner records the final `total_cost_usd`, `usage`, and `modelUsage` from a fresh Claude Code print invocation through Sandcastle's `stream-json` adapter. A resumed Claude session can report cumulative cost, so Claude recovery uses verified preserved work in a fresh session. Claude's reported dollars are estimates for observed runner invocations. The budget cannot see interactive use or report subscription quota remaining. [Claude Code cost and usage](https://code.claude.com/docs/en/agent-sdk/cost-tracking)
+
+The controller saves an unresolved entry before launching. An interruption can leave that entry pending even after a window rolls over. Missing or unusable results and explicitly unknown pricing require inspection before further Claude dispatch. Inspect the retained ledger and private invocation log alongside the worker and sandbox state. A surviving Claude meter lock also requires inspection.
+
 ## Reuse in another project
 
 Portability here means another GitHub project using the same Node 24.19, Windows/WSL2, Docker and Codex setup. It does not claim native Windows sandbox support, all-OS support, another provider, or a successful feature implementation in a second real product. A clean runner copy and second Git-checkout configuration are covered by CLI tests; each real destination still needs its own readiness probe.
