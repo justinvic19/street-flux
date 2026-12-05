@@ -53,7 +53,7 @@ flowchart TD
 | Ignored `runtime/scheduler.json` in the Windows checkout | The installed task's name and bound project/repository identity. Stop controls can locate the timer without consulting WSL or mutable project configuration. Never copy this record to another project. |
 | Ignored `runtime/` in the Linux checkout | Actual job state, readiness receipt, locks, logs, sessions and checkpoints. Use `status` to inspect the job rather than changing these files to clear a gate. |
 
-Role files and the routing policy are selected by `project.json` and read relative to configured **`contextRoot`**, currently the original Windows project checkout. They are not inferred from ticket difficulty. The included StreetFlux settings are:
+Role files and the [Codex and Claude Code model-routing policy](../docs/agents/model-routing.md) are selected by `project.json` and read relative to configured **`contextRoot`**, currently the original Windows project checkout. They are not inferred from ticket difficulty. The included StreetFlux settings are:
 
 | Work | Role file relative to `contextRoot` | Current setting |
 | --- | --- | --- |

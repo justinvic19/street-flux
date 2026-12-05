@@ -43,6 +43,10 @@ GitHub Issues is the chosen tracker; setup and runtime readiness are recorded in
 
 ## Agent skills
 
+### Model routing
+
+Use [model routing](docs/agents/model-routing.md) when selecting Codex or Claude Code roles for authorised work.
+
 ### Issue tracker
 
 Specs and tickets use GitHub Issues in `justinvic19/street-flux` via `gh`. See `docs/agents/issue-tracker.md`.
