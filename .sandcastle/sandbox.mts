@@ -1,4 +1,4 @@
-import { createWorktree, codex, transferCodexSession, type Sandbox } from '@ai-hero/sandcastle';
+import { createWorktree, codex, claudeCode, transferCodexSession, type Sandbox } from '@ai-hero/sandcastle';
 import { docker } from '@ai-hero/sandcastle/sandboxes/docker';
 import { parse } from 'smol-toml';
 import { createReadStream } from 'node:fs';
@@ -253,8 +253,14 @@ async function verifyCandidate(sandbox: Sandbox, directory: string, job: Job, co
   const dirty = await checked(sandbox, directory, `${prefix}-worktree`, 'git status --porcelain');
   if (after.trim() !== commit || dirty.trim()) throw new Error('Verification changed the candidate revision or left uncommitted changes; inspect the worktree.');
 }
-function provider(selected: Role, directory: string, onSession?: (id: string) => void) {
-  const upstream = codex(selected.model, { effort: selected.effort, approvalsReviewer: 'auto_review', sessionStorage: { hostSessionsDir: join(directory, 'sessions') } });
+export function provider(
+  selected: Role,
+  directory: string,
+  onSession?: (id: string) => void,
+  factories = { codex, claudeCode },
+) {
+  if (selected.provider === 'claude') return factories.claudeCode(selected.model, { effort: selected.effort });
+  const upstream = factories.codex(selected.model, { effort: selected.effort, approvalsReviewer: 'auto_review', sessionStorage: { hostSessionsDir: join(directory, 'sessions') } });
   return { ...upstream, parseStreamLine(line: string) {
     const events = upstream.parseStreamLine(line);
     for (const event of events) if (event.type === 'session_id') onSession?.(event.sessionId);
