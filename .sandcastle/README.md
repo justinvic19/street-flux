@@ -213,7 +213,7 @@ The exclusive worker lock lives in the controller's canonical `runtime/`, indepe
 
 Today, insufficient Codex quota means **wait for Codex's reset**. There is no Codex-to-Claude fallback, Claude login, Claude quota sensor or second-provider review route in this runner. `--spend-reserve` is an explicitly authorised setup-probe exception, not provider switching or permission to spend API credits.
 
-The installed Sandcastle 0.14.1 API exports both `codex(...)` and `claudeCode(...)`. That supplies an execution mechanism; it does not supply our subscription availability, budget, capability or handoff policy. Codex and Claude Code are agent tools/providers; GPT and Claude model names are a separate choice within a provider. The current adapter deliberately accepts hosted `gpt-` model roles and requires ChatGPT authentication, so replacing a model name with a Claude name will not enable a switch.
+The installed Sandcastle 0.14.1 API exports both `codex(...)` and `claudeCode(...)`. That supplies an execution mechanism; it does not supply our subscription availability, budget, capability or handoff policy. Codex and Claude Code are agent tools/providers; GPT and Claude model names are a separate choice within a provider. Project configurations use `roles.explorer`, `roles.implementer` and `roles.reviewer` for Codex `gpt-` models. An optional `roles.claude` group supplies the same three keys for `claude-` models. Each entry points to a TOML file using `name`, `model` and `model_reasoning_effort`. Role files are relative to `contextRoot`. The runner assigns each role its group's provider.
 
 A future, separately authorised slice could add the following around the existing Sandcastle provider seam, without changing Matt's skills:
 

@@ -13,17 +13,18 @@ import { fileURLToPath } from 'node:url';
 import { isDeepStrictEqual } from 'node:util';
 import { assess, readQuota } from './quota.mts';
 import { retainWorkerLock, type Job } from './state.mts';
-import { assertCurrentProject, projectInstructions, readContextFile } from './project.mts';
+import { assertCurrentProject, projectInstructions, readContextFile, roleKinds, type RoleFile, type RoleProvider } from './project.mts';
 
 const exec = promisify(execFile);
 export const repoRoot = fileURLToPath(new URL('../', import.meta.url));
 export const quote = (value: string) => "'" + value.replaceAll("'", "'\\''") + "'";
 const ghBinary = process.env.AFK_HOST_GH_BIN ?? process.env.STREETFLUX_HOST_GH_BIN ?? 'gh';
 type Effort = 'low' | 'medium' | 'high' | 'xhigh' | 'max';
-type Role = { model: string; effort: Effort };
+export type Role = { provider: RoleProvider; model: string; effort: Effort };
+type SnapshotRoles = Record<typeof roleKinds[number], { name: string; contents: string; selected: Role }>;
 export type ContextSnapshot = {
   fingerprint: string; imageId: string; instructions: string; routing: string;
-  roles: Record<keyof Job['roles'], { name: string; contents: string; selected: Role }>;
+  roles: SnapshotRoles & { claude?: SnapshotRoles };
 };
 export class SandboxSafetyError extends Error {}
 export class RecoveryError extends Error {}
@@ -47,14 +48,15 @@ async function noActiveSandbox(job: Job, knownId?: string, imageId?: string) {
     throw new SandboxSafetyError('Cannot verify that the previous AFK container stopped. Worker lock retained; inspect Docker before continuing.', { cause: error });
   }
 }
-function parseRole(name: string, contents: string): Role {
+function parseRole({ name, provider }: RoleFile, contents: string): Role {
   const document = parse(contents);
   const model = document.model; const effort = document.model_reasoning_effort;
-  if (document.name !== name || typeof model !== 'string' || !model.startsWith('gpt-') || !['low', 'medium', 'high', 'xhigh', 'max'].includes(String(effort))) throw new Error(`Unsupported hosted routing role: ${name}`);
-  return { model, effort: effort as Effort };
+  const modelPrefix = provider === 'codex' ? 'gpt-' : 'claude-';
+  if (document.name !== name || typeof model !== 'string' || !model.startsWith(modelPrefix) || !['low', 'medium', 'high', 'xhigh', 'max'].includes(String(effort))) throw new Error(`Unsupported hosted routing role: ${name}`);
+  return { provider, model, effort: effort as Effort };
 }
 export async function contextSnapshot(job: Job): Promise<ContextSnapshot> {
-  await assertCurrentProject(job);
+  const project = await assertCurrentProject(job);
   const hash = createHash('sha256');
   const add = (label: string, contents: string | Uint8Array) => hash.update(JSON.stringify([label, createHash('sha256').update(contents).digest('hex')]));
   for (const name of ['project.mts', 'main.mts', 'quota.mts', 'sandbox.mts', 'runner.mts', 'state.mts', 'windows.mjs', 'schedule.ps1', 'Dockerfile', 'package-lock.json']) add(`source:${name}`, await readFile(new URL(name, import.meta.url)));
@@ -62,12 +64,18 @@ export async function contextSnapshot(job: Job): Promise<ContextSnapshot> {
   const routing = await readContextFile(job.contextRoot, job.routingFile);
   const imageId = await host('docker', ['image', 'inspect', '--format', '{{.Id}}', job.dockerImage]);
   if (!/^sha256:[a-f0-9]{64}$/.test(imageId)) throw new Error('Docker did not report an immutable image identity.');
-  const roles = {} as ContextSnapshot['roles'];
-  for (const key of ['explorer', 'implementer', 'reviewer'] as const) {
-    const item = job.roles[key];
-    const contents = await readContextFile(job.contextRoot, item.file);
-    roles[key] = { name: item.name, contents, selected: parseRole(item.name, contents) }; add(`role:${key}`, contents);
+  async function snapshotRoles(files: Record<typeof roleKinds[number], RoleFile>, label: string): Promise<SnapshotRoles> {
+    const roles = {} as SnapshotRoles;
+    for (const key of roleKinds) {
+      const item = files[key];
+      const contents = await readContextFile(job.contextRoot, item.file);
+      roles[key] = { name: item.name, contents, selected: parseRole(item, contents) };
+      add(`${label}:${key}`, contents);
+    }
+    return roles;
   }
+  const roles: ContextSnapshot['roles'] = await snapshotRoles(project.roles, 'role');
+  if (project.roles.claude) roles.claude = await snapshotRoles(project.roles.claude, 'role:claude');
   await assertCurrentProject(job);
   add('configuration', await readFile(job.configFile)); add('instructions', instructions); add('routing', routing); add('image', imageId); add('job', JSON.stringify(job));
   return { fingerprint: hash.digest('hex'), imageId, roles, instructions, routing };
@@ -188,7 +196,10 @@ async function open(job: Job, directory: string, branch: string, snapshot: Conte
   const context = await mkdtemp(join(directory, `context-${job.id}-`));
   const workspace = workspacePath(job, directory);
   await mkdir(join(workspace, 'evidence'), { recursive: true, mode: 0o700 });
-  for (const item of Object.values(snapshot.roles)) await writeFile(join(context, `${item.name}.toml`), item.contents);
+  for (const key of roleKinds) {
+    const { name, contents } = snapshot.roles[key];
+    await writeFile(join(context, `${name}.toml`), contents);
+  }
   await writeFile(join(context, 'model-routing.md'), snapshot.routing);
   await writeFile(join(context, 'project-instructions.md'), snapshot.instructions);
   const token = await host(ghBinary, ['auth', 'token']);
@@ -294,7 +305,7 @@ export async function probe(job: Job, directory: string, signal: AbortSignal, re
     if (instructions.trim() !== snapshot.instructions.trim()) throw new Error('Configured project instructions did not reach the sandbox.');
     checks.projectInstructions = true;
     const discovery = await checked(sandbox, directory, 'discovery', "codex debug prompt-input 'Report runtime capabilities.'");
-    if (!Object.values(job.roles).every(item => discovery.includes(item.name)) || !discovery.includes('mattpocock-skills')) throw new Error('Project roles or upstream plugin were not discovered.');
+    if (!roleKinds.every(key => discovery.includes(snapshot.roles[key].name)) || !discovery.includes('mattpocock-skills')) throw new Error('Project roles or upstream plugin were not discovered.');
     checks.discovery = true;
     const skillRoot = '/home/agent/.codex/plugins/cache/mattpocock/mattpocock-skills/1.3.2/skills/engineering';
     for (const name of ['implement', 'implement-spec', 'tdd', 'code-review']) {

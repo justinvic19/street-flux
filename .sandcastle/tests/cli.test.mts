@@ -154,6 +154,7 @@ test('a clean runner copy works in another Git checkout with the supplied generi
   assert.equal(configured.job.repository, 'example-owner/example-project');
   assert.deepEqual(configured.job.tickets, [2, 3]);
   assert.equal(configured.job.roles.reviewer.name, 'afk_reviewer');
+  assert.equal(configured.job.roles.reviewer.provider, 'codex');
   assert.equal(configured.armed, false);
   assert.equal(copied('tick').reason, 'not-armed');
 });

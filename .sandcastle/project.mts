@@ -3,12 +3,15 @@ import { dirname, isAbsolute, resolve, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { isDeepStrictEqual } from 'node:util';
 
-export type RoleFile = { name: string; file: string };
+export type RoleProvider = 'codex' | 'claude';
+export type RoleFile<Provider extends RoleProvider = RoleProvider> = { name: string; file: string; provider: Provider };
+export const roleKinds = ['explorer', 'implementer', 'reviewer'] as const;
+type RoleFiles<Provider extends RoleProvider> = Record<typeof roleKinds[number], RoleFile<Provider>>;
 export type Check = { name: string; command: string; timeoutSeconds: number };
 export type Project = {
   version: 1; id: string; repository: string; spec: number; tickets: number[]; base: string; branch: string;
   requiredClosedIssues: number[]; dockerImage: string; taskNamePrefix: string;
-  roles: { explorer: RoleFile; implementer: RoleFile; reviewer: RoleFile };
+  roles: RoleFiles<'codex'> & { claude?: RoleFiles<'claude'> };
   routingFile: string; instructionsFile: string;
   verification: { install: Omit<Check, 'name'>; checks: Check[] };
 };
@@ -45,6 +48,34 @@ function command(value: unknown, label: string) {
   positive(check.timeoutSeconds, `${label}.timeoutSeconds`);
   if (check.timeoutSeconds > 1800) throw new Error(`Invalid project configuration: ${label} timeout exceeds 30 minutes.`);
 }
+function roleFiles<Provider extends RoleProvider>(roles: Record<string, unknown>, root: string, provider: Provider): RoleFiles<Provider> {
+  const label = provider === 'codex' ? 'roles' : 'roles.claude';
+  const validated = {} as RoleFiles<Provider>;
+  for (const key of roleKinds) {
+    const role = object(roles[key], `${label}.${key}`);
+    fields(role, ['name', 'file', 'provider']);
+    string(role.name, `${label}.${key}.name`, /^[a-z][a-z0-9_]{0,62}$/);
+    string(role.file, `${label}.${key}.file`);
+    projectPath(root, role.file);
+    if (role.provider !== undefined && role.provider !== provider) {
+      throw new Error(`Invalid project configuration: ${label}.${key}.provider must be ${provider}.`);
+    }
+    validated[key] = { name: role.name, file: role.file, provider };
+  }
+  if (new Set(roleKinds.map(key => validated[key].name)).size !== roleKinds.length) throw new Error('Project role names must be distinct.');
+  return validated;
+}
+function projectRoles(value: unknown, root: string): Project['roles'] {
+  const roles = object(value, 'roles');
+  fields(roles, [...roleKinds, 'claude']);
+  const validated: Project['roles'] = roleFiles(roles, root, 'codex');
+  if (roles.claude !== undefined) {
+    const claude = object(roles.claude, 'roles.claude');
+    fields(claude, [...roleKinds]);
+    validated.claude = roleFiles(claude, root, 'claude');
+  }
+  return validated;
+}
 export async function loadProject(path = defaultProjectFile): Promise<Project> {
   const value = object(JSON.parse(await readFile(path, 'utf8')), 'project');
   fields(value, ['version', 'id', 'repository', 'spec', 'tickets', 'base', 'branch', 'requiredClosedIssues', 'dockerImage', 'taskNamePrefix', 'roles', 'routingFile', 'instructionsFile', 'verification']);
@@ -57,16 +88,7 @@ export async function loadProject(path = defaultProjectFile): Promise<Project> {
   if (value.branch.includes('..') || value.branch.endsWith('/')) throw new Error('Invalid project branch.');
   string(value.dockerImage, 'dockerImage', /^[a-z0-9][a-z0-9._:/-]*$/);
   string(value.taskNamePrefix, 'taskNamePrefix', /^[A-Za-z0-9][A-Za-z0-9_-]{0,63}$/);
-  const roles = object(value.roles, 'roles');
-  fields(roles, ['explorer', 'implementer', 'reviewer']);
-  const names: string[] = [];
-  for (const key of ['explorer', 'implementer', 'reviewer']) {
-    const role = object(roles[key], `roles.${key}`);
-    fields(role, ['name', 'file']);
-    string(role.name, `roles.${key}.name`, /^[a-z][a-z0-9_]{0,62}$/);
-    string(role.file, `roles.${key}.file`); projectPath(dirname(path), role.file); names.push(role.name);
-  }
-  if (new Set(names).size !== 3) throw new Error('Project role names must be distinct.');
+  const roles = projectRoles(value.roles, dirname(path));
   string(value.routingFile, 'routingFile'); projectPath(dirname(path), value.routingFile);
   string(value.instructionsFile, 'instructionsFile');
   string(await readContextFile(dirname(path), value.instructionsFile), 'instructions file content');
@@ -80,7 +102,7 @@ export async function loadProject(path = defaultProjectFile): Promise<Project> {
     fields(item, ['name', 'command', 'timeoutSeconds']);
   }
   if (new Set(checkNames).size !== checkNames.length) throw new Error('Verification check names must be distinct.');
-  return value as unknown as Project;
+  return { ...value, roles } as unknown as Project;
 }
 export async function projectInstructions(configFile: string, project: Project) {
   return readContextFile(dirname(configFile), project.instructionsFile);
@@ -92,5 +114,9 @@ export async function readContextFile(root: string, relative: string) {
 }
 export async function assertCurrentProject(job: Project & { configFile: string; contextRoot: string }) {
   const { configFile, contextRoot, ...configured } = job;
-  if (!contextRoot || !configFile || !isDeepStrictEqual(configured, await loadProject(configFile))) throw new Error('Project configuration changed; inspect and configure it again.');
+  if (contextRoot && configFile) {
+    const project = await loadProject(configFile);
+    if (isDeepStrictEqual({ ...configured, roles: projectRoles(configured.roles, dirname(configFile)) }, project)) return project;
+  }
+  throw new Error('Project configuration changed; inspect and configure it again.');
 }
