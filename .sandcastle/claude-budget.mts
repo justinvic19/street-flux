@@ -29,6 +29,9 @@ function unavailable(reason: string): BudgetAssessment {
 function currency(value: unknown): value is number {
   return typeof value === 'number' && Number.isFinite(value) && value >= 0;
 }
+function validSessionId(value: unknown): value is string {
+  return typeof value === 'string' && value.trim().length > 0;
+}
 function record(value: unknown): value is Record<string, unknown> {
   return !!value && typeof value === 'object' && !Array.isArray(value);
 }
@@ -44,10 +47,10 @@ function reachesReserve(spend: number, limit: number) {
   return spend >= limit || limit - spend <= Number.EPSILON * limit;
 }
 
-function sumCostUsd(entries: readonly ClaudeResult[]) {
+function sumCostUsd(costs: readonly number[]) {
   let total = 0;
   let roundingError = 0;
-  for (const { costUsd } of entries) {
+  for (const costUsd of costs) {
     // Carry each addition's rounding error into the next one.
     const adjusted = costUsd - roundingError;
     const next = total + adjusted;
@@ -68,7 +71,7 @@ export function assessClaudeBudget(history: readonly ClaudeSpend[], cap: ClaudeB
     if (!record(entry) || entry.uncertainty !== undefined || !currency(entry.startedAt) || entry.startedAt > now
       || !record(entry.result) || !currency(entry.result.observedAt)
       || entry.result.observedAt < entry.startedAt || entry.result.observedAt > now
-      || typeof entry.result.sessionId !== 'string' || !entry.result.sessionId
+      || !validSessionId(entry.result.sessionId)
       || sessions.has(entry.result.sessionId) || !currency(entry.result.costUsd)
       || (entry.result.usage !== undefined && !record(entry.result.usage))
       || (entry.result.modelUsage !== undefined && !record(entry.result.modelUsage))) {
@@ -84,8 +87,8 @@ export function assessClaudeBudget(history: readonly ClaudeSpend[], cap: ClaudeB
   const today = new Date(now).getUTCDay();
   const weekStart = Math.floor(now / day) * day - ((today + 6) % 7) * day;
   const shortResults = results.filter(result => result.observedAt > now - fiveHours);
-  const shortSpendUsd = sumCostUsd(shortResults);
-  const weeklySpendUsd = sumCostUsd(results.filter(result => result.observedAt >= weekStart));
+  const shortSpendUsd = sumCostUsd(shortResults.map(result => result.costUsd));
+  const weeklySpendUsd = sumCostUsd(results.filter(result => result.observedAt >= weekStart).map(result => result.costUsd));
   const spend = { shortSpendUsd, weeklySpendUsd };
   if (!Number.isFinite(shortSpendUsd) || !Number.isFinite(weeklySpendUsd)) return unavailable('claude-spend-uncertain');
 
@@ -102,7 +105,7 @@ export function assessClaudeBudget(history: readonly ClaudeSpend[], cap: ClaudeB
     shortResults.sort((a, b) => a.observedAt - b.observedAt);
     for (let i = 0; i < shortResults.length; i++) {
       shortCheck = shortResults[i].observedAt + fiveHours;
-      if (!reachesReserve(sumCostUsd(shortResults.slice(i + 1)), shortLimit)) break;
+      if (!reachesReserve(sumCostUsd(shortResults.slice(i + 1).map(result => result.costUsd)), shortLimit)) break;
     }
   }
   const weeklyCheck = weeklyBlocked ? weekStart + 7 * day : 0;
@@ -182,7 +185,12 @@ function resultUncertainty(
   modelUsage: Record<string, unknown> | undefined,
   isError = false,
 ): SpendUncertainty | undefined {
+  const modelCosts = Object.values(modelUsage ?? {}).filter(record).map(model => model.costUSD).filter(cost => cost !== undefined);
+  if (!modelCosts.every(currency)) return 'claude-spend-uncertain';
   if (hasUnpricedModelUsage(modelUsage)) return 'claude-pricing-unknown';
+  const modelTotal = sumCostUsd(modelCosts);
+  // Allow small floating-point differences from adding request costs in different orders.
+  if (!Number.isFinite(modelTotal) || modelTotal - costUsd > modelTotal * 1e-12) return 'claude-spend-uncertain';
   if (costUsd === 0 && (isError || !confirmsZeroUsage(usage, modelUsage))) return 'claude-spend-uncertain';
 }
 
@@ -203,7 +211,7 @@ function observeInvocation() {
       catch { return; }
       if (!record(event)) return;
       if (event.type === 'system' && event.subtype === 'init') {
-        if (sessionId || typeof event.session_id !== 'string' || !event.session_id.trim()) uncertainty = 'claude-spend-uncertain';
+        if (sessionId || !validSessionId(event.session_id)) uncertainty = 'claude-spend-uncertain';
         else sessionId = event.session_id;
       } else if (event.type === 'result') {
         if (result || !sessionId || sessionId !== event.session_id || !currency(event.total_cost_usd)

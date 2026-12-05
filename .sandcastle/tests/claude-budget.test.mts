@@ -58,6 +58,35 @@ test('persisted uncertainty blocks even when an entry also carries a priced resu
   assert.equal(budget.reason, 'claude-spend-uncertain');
 });
 
+test('a persisted result with a whitespace-only session ID blocks dispatch', () => {
+  const entry = spend('07T02:00:00', 0.20);
+  entry.result!.sessionId = '  \t  ';
+  assert.deepEqual(assessClaudeBudget([entry], cap, at('07T04:00:00')), {
+    eligible: false, reason: 'claude-spend-uncertain', shortSpendUsd: null, weeklySpendUsd: null, nextCheckAt: null,
+  });
+});
+
+test('a persisted result whose model costs exceed the reported total blocks dispatch', () => {
+  const entry = spend('07T02:00:00', 0.20);
+  entry.result!.modelUsage = {
+    'claude-sonnet-5-5': { inputTokens: 15, costUSD: 0.20 },
+    'claude-haiku-5-5': { inputTokens: 12, costUSD: 9.00 },
+  };
+  assert.deepEqual(assessClaudeBudget([entry], cap, at('07T04:00:00')), {
+    eligible: false, reason: 'claude-spend-uncertain', shortSpendUsd: null, weeklySpendUsd: null, nextCheckAt: null,
+  });
+});
+
+test('a malformed model cost blocks dispatch even without model token counts', async t => {
+  for (const costUSD of [-0.20, Infinity, '0.20', null]) {
+    await t.test(String(costUSD), () => {
+      const entry = spend('07T02:00:00', 0.20);
+      entry.result!.modelUsage = { 'claude-sonnet-5-5': { costUSD } };
+      assert.equal(assessClaudeBudget([entry], cap, at('07T04:00:00')).reason, 'claude-spend-uncertain');
+    });
+  }
+});
+
 test('persisted mixed priced and unpriced usage blocks despite a positive total', () => {
   const entry = spend('07T02:00:00', 0.45);
   entry.result!.modelUsage = {

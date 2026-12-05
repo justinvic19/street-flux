@@ -61,6 +61,8 @@ const terminal = {
   modelUsage: { 'claude-sonnet-5-5': { inputTokens: 3, outputTokens: 2, costUSD: 8.5 } },
 };
 
+const zeroUsage = { input_tokens: 0, output_tokens: 0, cache_creation_input_tokens: 0, cache_read_input_tokens: 0 };
+
 async function runtime(t: TestContext) {
   const path = await mkdtemp(join(tmpdir(), 'afk-claude-budget-'));
   t.after(() => rm(path, { recursive: true, force: true }));
@@ -100,7 +102,10 @@ test('the launch guard refuses an unconfigured budget and persists spend before 
 test('positive observed cost and usage survive a failed Claude response and budget reconfiguration', async t => {
   const directory = await runtime(t);
   const failure = new Error('Claude invocation failed');
-  const errorResult = { ...terminal, subtype: 'error_during_execution', is_error: true, total_cost_usd: 3 };
+  const errorResult = {
+    ...terminal, subtype: 'error_during_execution', is_error: true, total_cost_usd: 3,
+    modelUsage: { 'claude-sonnet-5-5': { inputTokens: 3, outputTokens: 2, costUSD: 3 } },
+  };
   const sandbox = claudeSandbox(t, [init, errorResult], failure);
   await assert.rejects(runWithProvider(sandbox, claudeRole, directory, { prompt: 'Review' }, undefined, caps), failure);
   const reduced = { fiveHourCapUsd: 3, weeklyCapUsd: 10 };
@@ -114,13 +119,44 @@ test('positive observed cost and usage survive a failed Claude response and budg
   assert.deepEqual(ledger.invocations[0].result.modelUsage, errorResult.modelUsage);
 });
 
+test('a rounded model breakdown is accepted and only the reported total is recorded as spend', async t => {
+  const directory = await runtime(t);
+  const sandbox = claudeSandbox(t, [init, {
+    ...terminal, total_cost_usd: 0.30,
+    modelUsage: {
+      'claude-sonnet-5-5': { inputTokens: 15, costUSD: 0.10 },
+      'claude-haiku-5-5': { inputTokens: 12, costUSD: 0.20 },
+    },
+  }]);
+  await runWithProvider(sandbox, claudeRole, directory, { prompt: 'Review' }, undefined, caps);
+  assert.deepEqual(await readClaudeBudget(directory, caps), {
+    eligible: true, reason: 'claude-budget-available', shortSpendUsd: 0.30, weeklySpendUsd: 0.30, nextCheckAt: null,
+  });
+});
+
 test('uncertain terminal results block the next Claude invocation', async t => {
   const examples = [
     { name: 'missing result', lines: [init] },
     { name: 'mismatched session', lines: [init, { ...terminal, session_id: 'stale-session' }] },
+    {
+      name: 'model costs exceed the reported total',
+      lines: [init, {
+        ...terminal, total_cost_usd: 0.20,
+        modelUsage: {
+          'claude-sonnet-5-5': { inputTokens: 15, costUSD: 0.20 },
+          'claude-haiku-5-5': { inputTokens: 12, costUSD: 9.00 },
+        },
+      }],
+    },
     { name: 'missing cost', lines: [init, { ...terminal, total_cost_usd: undefined }] },
-    { name: 'zero-cost success reporting token usage', lines: [init, { ...terminal, total_cost_usd: 0 }] },
-    { name: 'zero-cost crash', lines: [init, { ...terminal, is_error: true, total_cost_usd: 0 }] },
+    {
+      name: 'zero-cost success reporting token usage',
+      lines: [init, { ...terminal, total_cost_usd: 0, modelUsage: {}, usage: { ...zeroUsage, output_tokens: 2 } }],
+    },
+    {
+      name: 'zero-cost crash',
+      lines: [init, { ...terminal, is_error: true, total_cost_usd: 0, modelUsage: {}, usage: zeroUsage }],
+    },
     { name: 'multiple results', lines: [init, terminal, terminal] },
   ];
   for (const { name, lines } of examples) {
@@ -139,7 +175,10 @@ test('uncertain terminal results block the next Claude invocation', async t => {
 
 test('reused sessions remain uncertain and the prior result cannot be counted again', async t => {
   const directory = await runtime(t);
-  const sandbox = claudeSandbox(t, [init, { ...terminal, total_cost_usd: 1 }]);
+  const sandbox = claudeSandbox(t, [init, {
+    ...terminal, total_cost_usd: 1,
+    modelUsage: { 'claude-sonnet-5-5': { inputTokens: 3, outputTokens: 2, costUSD: 1 } },
+  }]);
   await runWithProvider(sandbox, claudeRole, directory, { prompt: 'Review' }, undefined, caps);
   await assert.rejects(runWithProvider(sandbox, claudeRole, directory, { prompt: 'Review' }, undefined, caps), /claude-spend-uncertain/);
   const ledger = JSON.parse(await readFile(join(directory, 'claude-spend.json'), 'utf8'));
@@ -182,8 +221,7 @@ test('unknown model pricing blocks even when a result carries some known cost', 
 test('a successful result confirming zero usage in both breakdowns can record zero cost', async t => {
   const directory = await runtime(t);
   const sandbox = claudeSandbox(t, [init, {
-    ...terminal, total_cost_usd: 0, modelUsage: {},
-    usage: { input_tokens: 0, output_tokens: 0, cache_creation_input_tokens: 0, cache_read_input_tokens: 0 },
+    ...terminal, total_cost_usd: 0, modelUsage: {}, usage: zeroUsage,
   }]);
   await runWithProvider(sandbox, claudeRole, directory, { prompt: 'Review' }, undefined, caps);
   const budget = await readClaudeBudget(directory, caps);
