@@ -287,3 +287,25 @@ test('an in-flight Codex reserve crossing stops and checkpoints the writer befor
   assert.ok(claude > recorded.findIndex(event => event.closed));
   assert.equal(recorded[claude].resumeSession, undefined);
 });
+
+test('an in-flight Codex reserve crossing records why Claude is blocked while waiting for Codex reset', t => {
+  const { cli, readiness, events, directory } = setup(t, { activeCodex: true, configuredBudget: false });
+  readiness(claudeChecks);
+  assert.equal(cli('arm').phase, 'configured');
+  assert.equal(cli('plan').provider, 'codex');
+
+  const stopped = cli('tick');
+  assert.equal(stopped.phase, 'quota-waiting');
+  assert.equal(stopped.nextCheckAt, 2000000030);
+  assert.equal(stopped.recoveryAttempt, stopped.attempt);
+  const status = cli('status');
+  assert.equal(status.reason, 'claude-budget-not-configured');
+  const recorded = events();
+  assert.equal(recorded.at(-1).closed, true);
+  assert.equal(recorded.some(event => event.command?.startsWith('claude ')), false);
+  const [stop] = readFileSync(join(directory, 'events.jsonl'), 'utf8').trim().split('\n').map(line => JSON.parse(line));
+  assert.equal(stop.outcome, 'quota-waiting');
+  assert.equal(stop.reason, 'claude-budget-not-configured');
+  assert.equal(cli('tick').reason, 'waiting-reset');
+  assert.equal(cli('status').reason, 'claude-budget-not-configured');
+});

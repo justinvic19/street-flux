@@ -67,6 +67,7 @@ export async function tick(directory: string, snapshot: ReadySnapshot) {
   const decision = await dispatchDecision(directory, snapshot);
   if (!decision.eligible) {
     if (['user-paused', 'not-armed'].includes(decision.reason)) return { ran: false, reason: decision.reason };
+    if (decision.reason === 'waiting-reset') return { ...await readState(directory), reason: decision.reason };
     return updateState(directory, latest => ({ ...latest, phase: decision.phase, armed: latest.armed && decision.phase === 'quota-waiting', nextCheckAt: decision.nextCheckAt, reason: decision.reason }));
   }
   const state = await readState(directory);
@@ -81,6 +82,7 @@ export async function tick(directory: string, snapshot: ReadySnapshot) {
   if (starting.paused || !starting.armed) return { ran: false, reason: 'Stopped before dispatch.' };
   const controller = new AbortController();
   let stop: 'user-paused' | 'disabled' | 'quota-waiting' | 'codex-five-hour-reserve' | 'quota-unavailable' | 'time-limit' | 'unsafe-teardown' | undefined;
+  let handoffBlockReason: string | undefined;
   let nextCheckAt: number | null = null;
   let polling = false;
   const started = performance.now(); let lastQuota = started;
@@ -101,6 +103,7 @@ export async function tick(directory: string, snapshot: ReadySnapshot) {
           if (selected.provider === 'codex' && route === 'claude') {
             const handoff = await quotaPreflight(directory, job, snapshot, quota);
             if (handoff.eligible) stop = 'codex-five-hour-reserve';
+            else handoffBlockReason = handoff.reason;
             nextCheckAt = handoff.nextCheckAt;
           }
         }
@@ -151,7 +154,9 @@ export async function tick(directory: string, snapshot: ReadySnapshot) {
       }
     }
     const retry = !!recoveryAttempt && retryStop && !preservedRecovery;
-    await appendFile(join(directory, 'events.jsonl'), JSON.stringify({ attempt, at: new Date().toISOString(), outcome: stop ?? 'failed', error: (error as Error).message }) + '\n', { mode: 0o600 });
+    const blockedHandoff = stop === 'quota-waiting' || stop === 'quota-unavailable' ? handoffBlockReason : undefined;
+    const reason = recoveryFailure ?? blockedHandoff ?? stop ?? 'Execution failed; inspect private logs and preserved branch before continuing.';
+    await appendFile(join(directory, 'events.jsonl'), JSON.stringify({ attempt, at: new Date().toISOString(), outcome: stop ?? 'failed', reason, error: (error as Error).message }) + '\n', { mode: 0o600 });
     return await updateState(directory, latest => ({ ...latest,
       armed: retry ? latest.armed : false,
       phase: retry ? (stop === 'quota-waiting' ? 'quota-waiting' : 'resume-pending') : stop === 'user-paused' ? 'paused' : stop || recoveryFailure ? 'needs-human' : 'failed',
@@ -161,7 +166,7 @@ export async function tick(directory: string, snapshot: ReadySnapshot) {
       } : {}),
       recoveryAttempt,
       nextCheckAt: retry ? nextCheckAt : null,
-      reason: recoveryFailure ?? stop ?? 'Execution failed; inspect private logs and preserved branch before continuing.',
+      reason,
     }));
   } finally { clearInterval(timer); process.removeListener('SIGINT', interrupt); process.removeListener('SIGTERM', interrupt); }
 }

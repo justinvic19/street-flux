@@ -40,8 +40,21 @@ export function validClaudeBudget(value: unknown): value is ClaudeBudget {
 }
 
 function reachesReserve(spend: number, limit: number) {
-  // Decimal US dollar sums can differ from the threshold by floating-point rounding.
+  // Allow for rounding when comparing the total with the calculated reserve threshold.
   return spend >= limit || limit - spend <= Number.EPSILON * limit;
+}
+
+function sumCostUsd(entries: readonly ClaudeResult[]) {
+  let total = 0;
+  let roundingError = 0;
+  for (const { costUsd } of entries) {
+    // Carry each addition's rounding error into the next one.
+    const adjusted = costUsd - roundingError;
+    const next = total + adjusted;
+    roundingError = (next - total) - adjusted;
+    total = next;
+  }
+  return total;
 }
 
 export function assessClaudeBudget(history: readonly ClaudeSpend[], cap: ClaudeBudget | undefined, now: number): BudgetAssessment {
@@ -61,7 +74,9 @@ export function assessClaudeBudget(history: readonly ClaudeSpend[], cap: ClaudeB
       || (entry.result.modelUsage !== undefined && !record(entry.result.modelUsage))) {
       return unavailable('claude-spend-uncertain');
     }
-    if (hasUnpricedModelUsage(entry.result.modelUsage)) return unavailable('claude-pricing-unknown');
+    const { costUsd, usage, modelUsage } = entry.result;
+    const uncertainty = resultUncertainty(costUsd, usage, modelUsage);
+    if (uncertainty) return unavailable(uncertainty);
     sessions.add(entry.result.sessionId);
     results.push(entry.result);
   }
@@ -69,9 +84,8 @@ export function assessClaudeBudget(history: readonly ClaudeSpend[], cap: ClaudeB
   const today = new Date(now).getUTCDay();
   const weekStart = Math.floor(now / day) * day - ((today + 6) % 7) * day;
   const shortResults = results.filter(result => result.observedAt > now - fiveHours);
-  const sum = (entries: readonly ClaudeResult[]) => entries.reduce((total, entry) => total + entry.costUsd, 0);
-  const shortSpendUsd = sum(shortResults);
-  const weeklySpendUsd = sum(results.filter(result => result.observedAt >= weekStart));
+  const shortSpendUsd = sumCostUsd(shortResults);
+  const weeklySpendUsd = sumCostUsd(results.filter(result => result.observedAt >= weekStart));
   const spend = { shortSpendUsd, weeklySpendUsd };
   if (!Number.isFinite(shortSpendUsd) || !Number.isFinite(weeklySpendUsd)) return unavailable('claude-spend-uncertain');
 
@@ -88,7 +102,7 @@ export function assessClaudeBudget(history: readonly ClaudeSpend[], cap: ClaudeB
     shortResults.sort((a, b) => a.observedAt - b.observedAt);
     for (let i = 0; i < shortResults.length; i++) {
       shortCheck = shortResults[i].observedAt + fiveHours;
-      if (!reachesReserve(sum(shortResults.slice(i + 1)), shortLimit)) break;
+      if (!reachesReserve(sumCostUsd(shortResults.slice(i + 1)), shortLimit)) break;
     }
   }
   const weeklyCheck = weeklyBlocked ? weekStart + 7 * day : 0;
@@ -162,6 +176,16 @@ function confirmsZeroUsage(usage: unknown, modelUsage: unknown) {
     && (model.webSearchRequests === undefined || model.webSearchRequests === 0));
 }
 
+function resultUncertainty(
+  costUsd: number,
+  usage: Record<string, unknown> | undefined,
+  modelUsage: Record<string, unknown> | undefined,
+  isError = false,
+): SpendUncertainty | undefined {
+  if (hasUnpricedModelUsage(modelUsage)) return 'claude-pricing-unknown';
+  if (costUsd === 0 && (isError || !confirmsZeroUsage(usage, modelUsage))) return 'claude-spend-uncertain';
+}
+
 function observeInvocation() {
   let started = false;
   let uncertainty: SpendUncertainty | undefined;
@@ -189,14 +213,8 @@ function observeInvocation() {
           uncertainty = 'claude-spend-uncertain';
           return;
         }
-        if (hasUnpricedModelUsage(event.modelUsage)) {
-          uncertainty = 'claude-pricing-unknown';
-          return;
-        }
-        if (event.total_cost_usd === 0 && (event.is_error || !confirmsZeroUsage(event.usage, event.modelUsage))) {
-          uncertainty = 'claude-spend-uncertain';
-          return;
-        }
+        uncertainty = resultUncertainty(event.total_cost_usd, event.usage, event.modelUsage, event.is_error);
+        if (uncertainty) return;
         result = {
           observedAt: Date.now(), sessionId, costUsd: event.total_cost_usd,
           ...(event.usage === undefined ? {} : { usage: event.usage }),
