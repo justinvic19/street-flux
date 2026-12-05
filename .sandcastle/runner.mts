@@ -73,10 +73,11 @@ export async function tick(directory: string, snapshot: ReadySnapshot) {
   const { job } = state;
   if (!job) throw new Error('Missing approved job.');
   const recovery = await recoveryFor(state, directory);
-  const selected = (decision.provider === 'codex' ? snapshot.roles : snapshot.roles.claude)?.implementer.selected;
-  if (!selected) throw new Error('Selected provider role is missing.');
+  const roles = decision.provider === 'codex' ? snapshot.roles : snapshot.roles.claude;
+  if (!roles) throw new Error('Selected provider roles are missing.');
+  const selected = roles.implementer.selected;
   const attempt = randomUUID();
-  const starting = await updateState(directory, latest => latest.paused || !latest.armed ? latest : ({ ...latest, phase: 'running', attempt, provider: selected.provider, model: selected.model, sessionId: undefined, sessionFilePath: undefined, recoveryAttempt: undefined, nextCheckAt: null, reason: decision.reason }));
+  const starting = await updateState(directory, latest => latest.paused || !latest.armed ? latest : ({ ...latest, phase: 'running', attempt, provider: selected.provider, model: selected.model, sessionId: undefined, sessionFilePath: undefined, nextCheckAt: null, reason: decision.reason }));
   if (starting.paused || !starting.armed) return { ran: false, reason: 'Stopped before dispatch.' };
   const controller = new AbortController();
   let stop: 'user-paused' | 'disabled' | 'quota-waiting' | 'codex-five-hour-reserve' | 'quota-unavailable' | 'time-limit' | 'unsafe-teardown' | undefined;
@@ -109,8 +110,9 @@ export async function tick(directory: string, snapshot: ReadySnapshot) {
   }, 2000);
   const interrupt = () => { stop = 'disabled'; controller.abort(); };
   process.once('SIGINT', interrupt); process.once('SIGTERM', interrupt);
+  let claudeStarted = false;
   try {
-    const result = await runJob(job, directory, controller.signal, snapshot, attempt, recovery, selected.provider);
+    const result = await runJob(job, directory, controller.signal, snapshot, attempt, roles, recovery, () => { claudeStarted = true; });
     const session = result.iterations.at(-1);
     const delivery = result.deliveryCommit ? { branch: job.branch, commit: result.deliveryCommit, logFilePath: result.logFilePath } : undefined;
     return await updateState(directory, latest => {
@@ -120,7 +122,7 @@ export async function tick(directory: string, snapshot: ReadySnapshot) {
         ? `Handoff stopped (${handoffStop}). Inspect the preserved branch, checks and reviews before continuing.`
         : 'Invocation returned. Inspect its branch, actual checks and independent reviews before accepting or continuing; a completion marker alone proves no delivery.';
       return {
-        ...latest, armed: false, phase, delivery, reason, recoveryAttempt: delivery ? undefined : latest.recoveryAttempt,
+        ...latest, armed: false, phase, delivery, reason, recoveryAttempt: undefined,
         sessionId: session?.sessionId, sessionFilePath: session?.sessionFilePath,
       };
     });
@@ -137,11 +139,26 @@ export async function tick(directory: string, snapshot: ReadySnapshot) {
         recoveryAttempt = attempt;
       } catch (error) { recoveryFailure = (error as Error).message; }
     }
-    const retry = !!recoveryAttempt && retryStop;
+    let preservedRecovery = false;
+    if (selected.provider === 'claude' && !claudeStarted && state.recoveryAttempt && !(error instanceof SandboxSafetyError)) {
+      try {
+        await recoveryCheckpoint(job, directory, state.recoveryAttempt);
+        recoveryAttempt = state.recoveryAttempt;
+        preservedRecovery = true;
+      } catch (error) {
+        if (!(error instanceof RecoveryError)) throw error;
+        recoveryFailure = error.message;
+      }
+    }
+    const retry = !!recoveryAttempt && retryStop && !preservedRecovery;
     await appendFile(join(directory, 'events.jsonl'), JSON.stringify({ attempt, at: new Date().toISOString(), outcome: stop ?? 'failed', error: (error as Error).message }) + '\n', { mode: 0o600 });
     return await updateState(directory, latest => ({ ...latest,
       armed: retry ? latest.armed : false,
       phase: retry ? (stop === 'quota-waiting' ? 'quota-waiting' : 'resume-pending') : stop === 'user-paused' ? 'paused' : stop || recoveryFailure ? 'needs-human' : 'failed',
+      ...(preservedRecovery ? {
+        attempt: state.attempt, provider: state.provider, model: state.model,
+        sessionId: state.sessionId, sessionFilePath: state.sessionFilePath,
+      } : {}),
       recoveryAttempt,
       nextCheckAt: retry ? nextCheckAt : null,
       reason: recoveryFailure ?? stop ?? 'Execution failed; inspect private logs and preserved branch before continuing.',

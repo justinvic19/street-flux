@@ -22,11 +22,12 @@ export const quote = (value: string) => "'" + value.replaceAll("'", "'\\''") + "
 const ghBinary = process.env.AFK_HOST_GH_BIN ?? process.env.STREETFLUX_HOST_GH_BIN ?? 'gh';
 type Effort = 'low' | 'medium' | 'high' | 'xhigh' | 'max';
 export type Role = { provider: RoleProvider; model: string; effort: Effort };
-type SnapshotRoles = Record<typeof roleKinds[number], { name: string; contents: string; selected: Role }>;
+export type SnapshotRoles = Record<typeof roleKinds[number], { name: string; contents: string; selected: Role }>;
 export type ContextSnapshot = {
   fingerprint: string; imageId: string; instructions: string; routing: string;
   roles: SnapshotRoles & { claude?: SnapshotRoles };
 };
+type ClaudeAgents = Record<string, { description: string; prompt: string; model: string; effort: Effort }>;
 export type ReadySnapshot = ContextSnapshot & { claudeReady: boolean };
 export class SandboxSafetyError extends Error {}
 export class RecoveryError extends Error {}
@@ -187,7 +188,8 @@ export async function recoveryCheckpoint(job: Job, directory: string, attempt: s
     throw new RecoveryError(`Recovery checkpoint requires inspection: ${(error as Error).message}`, { cause: error });
   }
 }
-async function open(job: Job, directory: string, branch: string, snapshot: ContextSnapshot, failSetup = false, recovery?: Awaited<ReturnType<typeof recoveryCheckpoint>>, selectedProvider: RoleProvider = 'codex') {
+async function open(job: Job, directory: string, branch: string, snapshot: ContextSnapshot, roles: SnapshotRoles, failSetup = false, recovery?: Awaited<ReturnType<typeof recoveryCheckpoint>>) {
+  const selectedProvider = roles.implementer.selected.provider;
   if (process.platform === 'win32') throw new Error('Run Sandcastle inside WSL2; native Windows drive-letter mounts are incompatible with this pinned SDK.');
   const remote = await host('git', ['remote', 'get-url', 'origin']);
   const repository = /^(?:https:\/\/github\.com\/|git@github\.com:)([^/]+\/[^/]+?)(?:\.git)?$/.exec(remote)?.[1];
@@ -200,8 +202,6 @@ async function open(job: Job, directory: string, branch: string, snapshot: Conte
   const context = await mkdtemp(join(directory, `context-${job.id}-`));
   const workspace = workspacePath(job, directory);
   await mkdir(join(workspace, 'evidence'), { recursive: true, mode: 0o700 });
-  const roles = selectedProvider === 'codex' ? snapshot.roles : snapshot.roles.claude;
-  if (!roles) throw new Error('Selected provider roles are missing.');
   for (const key of roleKinds) {
     const { name, contents } = roles[key];
     await writeFile(join(context, `${name}.toml`), contents);
@@ -265,15 +265,8 @@ export function provider(
   directory: string,
   onSession?: (id: string) => void,
   factories = { codex, claudeCode },
-) {
-  return selectProvider(selected, directory, onSession, factories);
-}
-function selectProvider(
-  selected: Role,
-  directory: string,
-  onSession?: (id: string) => void,
-  factories = { codex, claudeCode },
   invocation?: ClaudeInvocation,
+  agents?: ClaudeAgents,
 ) {
   if (selected.provider === 'claude') {
     // The explicit Claude mode overrides Sandcastle's default permission-skip flag.
@@ -283,8 +276,9 @@ function selectProvider(
         if (!invocation) throw new Error('Claude invocation requires the budget guard.');
         if (options.resumeSession !== undefined || options.forkSession) throw new Error('Claude budget requires a fresh session.');
         const built = upstream.buildPrintCommand(options);
+        const command = agents ? `${built.command} --agents ${quote(JSON.stringify(agents))}` : built.command;
         invocation.start();
-        return built;
+        return { ...built, command };
       },
       buildInteractiveArgs() {
         throw new Error('Claude budget requires a fresh print-mode invocation.');
@@ -317,6 +311,7 @@ export function runWithProvider(
   options: Omit<Parameters<Sandbox['run']>[0], 'agent'>,
   onSession?: (id: string) => void,
   claudeBudget?: ClaudeBudget,
+  claude?: { agents: ClaudeAgents; onStart: () => void },
 ) {
   if (selected.provider === 'codex') return sandbox.run({ ...options, agent: provider(selected, directory, onSession) });
   return meterClaudeInvocation(directory, claudeBudget, invocation => {
@@ -324,7 +319,8 @@ export function runWithProvider(
       throw new Error('Claude budget requires one fresh print-mode invocation.');
     }
     options.signal?.throwIfAborted();
-    return sandbox.run({ ...options, agent: selectProvider(selected, directory, onSession, undefined, invocation) });
+    const observedInvocation = { ...invocation, start() { invocation.start(); claude?.onStart(); } };
+    return sandbox.run({ ...options, agent: provider(selected, directory, onSession, undefined, observedInvocation, claude?.agents) });
   });
 }
 async function captureInterrupted(sandbox: Sandbox, directory: string, id: string) {
@@ -353,7 +349,7 @@ export async function probe(job: Job, directory: string, signal: AbortSignal, re
   const branch = `afk/probe-${Date.now()}`;
   const checks: Record<string, unknown> = {};
   const selected = snapshot.roles.implementer.selected;
-  let sandbox = await open(job, directory, branch, snapshot);
+  let sandbox = await open(job, directory, branch, snapshot, snapshot.roles);
   let closed = false;
   try {
     const auth = await checked(sandbox, directory, 'auth', 'codex login status');
@@ -421,11 +417,11 @@ export async function probe(job: Job, directory: string, signal: AbortSignal, re
     checks.interruptedWorktree = firstClose.preservedWorktreePath;
     if (!firstClose.preservedWorktreePath) throw new Error('Interrupted worktree was not preserved.');
     let setupFailed = false;
-    try { const unexpected = await open(job, directory, branch, snapshot, true); await unexpected.close(); }
+    try { const unexpected = await open(job, directory, branch, snapshot, snapshot.roles, true); await unexpected.close(); }
     catch { setupFailed = true; }
     if (!setupFailed || (await readFile(join(firstClose.preservedWorktreePath, 'afk-interruption-checkpoint.txt'), 'utf8')).trim() !== 'AFK_CHECKPOINT') throw new Error('A failed sandbox restart lost preserved work.');
     checks.failedSetupPreservesWork = true;
-    sandbox = await open(job, directory, branch, snapshot); closed = false;
+    sandbox = await open(job, directory, branch, snapshot, snapshot.roles); closed = false;
     await checked(sandbox, directory, 'auth-second-container', 'codex login status');
     const checkpoint = await checked(sandbox, directory, 'checkpoint-after-reopen', 'cat afk-interruption-checkpoint.txt');
     if (checkpoint.trim() !== 'AFK_CHECKPOINT') throw new Error('Interrupted work was lost.');
@@ -456,18 +452,31 @@ async function requireSubscription(sandbox: Sandbox, selected: Role) {
   if (auth.exitCode !== 0 || !/ChatGPT/i.test(auth.stdout + auth.stderr)) throw new Error('Subscription authentication is not available in the sandbox.');
 }
 
-export async function runJob(job: Job, directory: string, signal: AbortSignal, snapshot: ReadySnapshot, attempt: string, recovery?: Awaited<ReturnType<typeof recoveryCheckpoint>>, selectedProvider: RoleProvider = 'codex') {
-  const roles = selectedProvider === 'codex' ? snapshot.roles : snapshot.roles.claude;
-  if (!roles || (selectedProvider === 'claude' && !snapshot.claudeReady)) throw new Error('Selected provider readiness is missing.');
+function claudeAgents(roles: SnapshotRoles): ClaudeAgents {
+  const assignments = {
+    explorer: 'Investigate the specific code or evidence in the assignment. Work read-only.',
+    implementer: 'Implement the assigned approved ticket in its isolated worktree using the unchanged upstream implementation and TDD skills.',
+    reviewer: 'Independently review the assigned revision for the single requested axis using the unchanged upstream code-review skill. Work read-only and report that axis.',
+  };
+  return Object.fromEntries(roleKinds.map(kind => {
+    const { name, selected: { model, effort } } = roles[kind];
+    const description = assignments[kind];
+    return [name, { model, effort, description, prompt: `${description} Follow project AGENTS.md and read /home/agent/afk-context/project-instructions.md.` }];
+  }));
+}
+
+export async function runJob(job: Job, directory: string, signal: AbortSignal, snapshot: ContextSnapshot, attempt: string, roles: SnapshotRoles, recovery: Awaited<ReturnType<typeof recoveryCheckpoint>> | undefined, onClaudeStart: () => void) {
   const selected = roles.implementer.selected;
-  const claudeRouting = selectedProvider === 'claude'
-    ? ' Use the verified Claude Code role routing for this invocation: ' + roleKinds.map(kind => {
-        const role = roles[kind];
-        return `${kind} ${role.name} (${role.selected.model}, ${role.selected.effort} effort)`;
-      }).join(', ') + '.'
+  let claudeStarted = false;
+  const claude = selected.provider === 'claude' ? {
+    agents: claudeAgents(roles),
+    onStart() { claudeStarted = true; onClaudeStart(); },
+  } : undefined;
+  const claudeRouting = claude
+    ? ` Use the native Claude Code subagent ${roles.explorer.name} for bounded exploration and ${roles.implementer.name} for ticket implementation. Delegate the Standards review to a fresh ${roles.reviewer.name} subagent. Delegate the Spec review to a fresh ${roles.reviewer.name} subagent. Use the configured model and effort for each assignment.`
     : '';
   const before = new Set((await registeredWorktrees()).map(entry => entry.path));
-  const sandbox = await open(job, directory, job.branch, snapshot, false, recovery, selectedProvider);
+  const sandbox = await open(job, directory, job.branch, snapshot, roles, false, recovery);
   let observedSession: string | undefined;
   let capturedSession: string | undefined;
   let result: Awaited<ReturnType<Sandbox['run']>>;
@@ -481,7 +490,7 @@ export async function runJob(job: Job, directory: string, signal: AbortSignal, s
     if (selected.provider === 'claude') await requireSubscription(sandbox, selected);
     signal.throwIfAborted();
     result = await runWithProvider(sandbox, selected, directory, { maxIterations: 1, signal, ...(recovery && selected.provider === 'codex' ? { resumeSession: recovery.sessionId } : {}), logging: { type: 'file', path: join(directory, `job-${Date.now()}.log`) },
-      prompt: `Use the installed $mattpocock-skills:implement-spec to implement only https://github.com/${job.repository}/issues/${job.spec} and its approved tickets ${job.tickets.map(number => `#${number}`).join(", ")}. Preserve existing approved work at ${job.base}; do not repeat completed tickets or reset preserved changes. Continue the dependency frontier using GitHub native dependencies. Follow project AGENTS.md and /home/agent/afk-context/model-routing.md, unchanged upstream TDD and fresh independent Standards/Spec review.${claudeRouting} The project verification commands are ${JSON.stringify(job.verification.checks)}. Run relevant checks during implementation; the controller will also run these configured checks on any final candidate before offering acceptance. Use ${job.branch} as the existing integration branch, with implementers in separate worktrees under "${workspacePath(job, directory)}/workers". Save durable verification and review evidence under "${workspacePath(job, directory)}/evidence". Pass these paths to every subordinate. On recovery, inspect existing worktree status, branch revisions and evidence before assigning work. Reuse intact worktrees and their branches; stop and report missing expected work or evidence. Return to the integration branch before finishing. Use experiment branches and local integration only. Read /home/agent/afk-context/project-instructions.md for project-specific constraints. Project configuration and instructions do not waive TDD, required independent reviews, explicit pauses, approved scope or human acceptance. No push, main changes, deployment, paid fallback or reset redemption. Stop for a consequential unresolved decision or once the scope is ready for human acceptance. End with the exact final line AFK_READY_FOR_HUMAN ${job.branch} FULL_40_CHARACTER_COMMIT_SHA only when the full approved scope has been verified and independently reviewed; otherwise explain the blocker. Completion wording alone is not human acceptance.` }, id => { observedSession = id; }, job.claudeBudget);
+      prompt: `Use the installed $mattpocock-skills:implement-spec to implement only https://github.com/${job.repository}/issues/${job.spec} and its approved tickets ${job.tickets.map(number => `#${number}`).join(", ")}. Preserve existing approved work at ${job.base}; do not repeat completed tickets or reset preserved changes. Continue the dependency frontier using GitHub native dependencies. Follow project AGENTS.md and /home/agent/afk-context/model-routing.md, unchanged upstream TDD and fresh independent Standards/Spec review.${claudeRouting} The project verification commands are ${JSON.stringify(job.verification.checks)}. Run relevant checks during implementation; the controller will also run these configured checks on any final candidate before offering acceptance. Use ${job.branch} as the existing integration branch, with implementers in separate worktrees under "${workspacePath(job, directory)}/workers". Save durable verification and review evidence under "${workspacePath(job, directory)}/evidence". Pass these paths to every subordinate. On recovery, inspect existing worktree status, branch revisions and evidence before assigning work. Reuse intact worktrees and their branches; stop and report missing expected work or evidence. Return to the integration branch before finishing. Use experiment branches and local integration only. Read /home/agent/afk-context/project-instructions.md for project-specific constraints. Project configuration and instructions do not waive TDD, required independent reviews, explicit pauses, approved scope or human acceptance. No push, main changes, deployment, paid fallback or reset redemption. Stop for a consequential unresolved decision or once the scope is ready for human acceptance. End with the exact final line AFK_READY_FOR_HUMAN ${job.branch} FULL_40_CHARACTER_COMMIT_SHA only when the full approved scope has been verified and independently reviewed; otherwise explain the blocker. Completion wording alone is not human acceptance.` }, id => { observedSession = id; }, job.claudeBudget, claude);
     const session = result.iterations.at(-1);
     observedSession ??= session?.sessionId;
     if (selected.provider === 'codex') capturedSession = session?.sessionFilePath;
@@ -506,7 +515,8 @@ export async function runJob(job: Job, directory: string, signal: AbortSignal, s
         deliveryCommit = verifiedCommit;
       }
     }
-    if (!deliveryCommit) {
+    // Keep the verified Codex receipt until Claude has attempted to launch.
+    if (!deliveryCommit && !(recovery && selected.provider === 'claude' && !claudeStarted)) {
       const work = await durableWork(job, directory, preservedWorktreePath, before);
       const sessionDigest = capturedSession ? await fileDigest(capturedSession) : null;
       const temporary = join(directory, `checkpoint-${attempt}.tmp`);

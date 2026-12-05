@@ -9,7 +9,7 @@ import { test, type TestContext } from 'node:test';
 
 const source = fileURLToPath(new URL('../', import.meta.url));
 
-function setup(t: TestContext, { authMethod = 'claude.ai', configuredBudget = true } = {}) {
+function setup(t: TestContext, { authMethod = 'claude.ai', configuredBudget = true, activeCodex = false } = {}) {
   const root = mkdtempSync(join(tmpdir(), 'afk-handoff-'));
   t.after(() => rmSync(root, { recursive: true, force: true }));
   const repo = join(root, 'repo');
@@ -28,21 +28,30 @@ function setup(t: TestContext, { authMethod = 'claude.ai', configuredBudget = tr
   for (const kind of ['explorer', 'implementer', 'reviewer']) {
     const name = 'claude_fixture_' + kind;
     const model = kind === 'explorer' ? 'claude-haiku-5-5' : 'claude-sonnet-5-5';
+    const effort = kind === 'implementer' ? 'medium' : 'high';
     const file = `.sandcastle/examples/roles/${name}.toml`;
     project.roles.claude[kind] = { name, file };
-    writeFileSync(join(repo, file), `name = "${name}"\nmodel = "${model}"\nmodel_reasoning_effort = "medium"\n`);
+    writeFileSync(join(repo, file), `name = "${name}"\nmodel = "${model}"\nmodel_reasoning_effort = "${effort}"\n`);
   }
   git('branch', project.branch);
   writeFileSync(join(harness, 'project.json'), JSON.stringify(project));
   const fixtureQuota = join(root, 'quota');
+  const codexReachedReserve = join(root, 'codex-reached-reserve');
+  const codexContainer = join(root, 'codex-container');
+  const authDir = join(root, 'codex-auth');
+  if (activeCodex) {
+    mkdirSync(authDir);
+    writeFileSync(join(authDir, 'auth.json'), '{}');
+  }
   writeFileSync(fixtureQuota, `#!/usr/bin/env node
+const atReserve = require('node:fs').existsSync(process.env.FIXTURE_CODEX_RESERVE);
 const rl = require('node:readline').createInterface({ input: process.stdin });
 rl.on('line', line => {
   const { id, method } = JSON.parse(line);
   if (id === undefined) return;
   const result = method === 'account/read' ? {account:{type:'chatgpt'}} : {
     rateLimits: { limitId: 'codex',
-      primary: { usedPercent: 85, windowDurationMins: 300, resetsAt: Number(process.env.FIXTURE_FIVE_HOUR_RESET) },
+      primary: { usedPercent: atReserve ? 85 : Number(process.env.FIXTURE_INITIAL_USAGE), windowDurationMins: 300, resetsAt: Number(process.env.FIXTURE_FIVE_HOUR_RESET) },
       secondary: { usedPercent: Number(process.env.FIXTURE_WEEKLY), windowDurationMins: 10080, resetsAt: 2100000000 }
     }
   };
@@ -52,13 +61,17 @@ rl.on('line', line => {
   writeFileSync(join(root, 'docker'), `#!/bin/sh
 case "$1" in
   image) printf 'sha256:%s\\n' '${'a'.repeat(64)}';;
-  ps) exit 0;;
+  ps) if [ -f "$FIXTURE_CODEX_CONTAINER" ]; then printf "fixture\\n"; fi;;
   *) exit 1;;
 esac
 `, { mode: 0o700 });
   const preload = join(root, 'preload.mjs');
   const stub = pathToFileURL(join(harness, 'tests', 'fixtures', 'handoff-sandbox.mjs')).href;
   writeFileSync(preload, `import { registerHooks } from 'node:module';
+import { existsSync } from 'node:fs';
+const now = performance.now.bind(performance);
+const wasAtReserve = existsSync(process.env.FIXTURE_CODEX_RESERVE);
+Object.defineProperty(performance, 'now', { value: () => now() + (!wasAtReserve && existsSync(process.env.FIXTURE_CODEX_RESERVE) ? 60000 : 0) });
 registerHooks({ resolve(specifier, context, next) {
   if (context.parentURL?.endsWith('/sandbox.mts') &&
       ['@ai-hero/sandcastle', '@ai-hero/sandcastle/sandboxes/docker'].includes(specifier)) {
@@ -72,7 +85,9 @@ registerHooks({ resolve(specifier, context, next) {
   const env = {
     ...process.env, PATH: root + delimiter + process.env.PATH,
     AFK_CODEX_BIN: fixtureQuota, AFK_HOST_GH_BIN: join(root, 'gh'),
-    AFK_HOST_CODEX_HOME: join(root, 'absent-codex-auth'),
+    AFK_HOST_CODEX_HOME: authDir,
+    FIXTURE_CODEX_RESERVE: codexReachedReserve, FIXTURE_CODEX_CONTAINER: codexContainer,
+    FIXTURE_INITIAL_USAGE: activeCodex ? '12' : '85',
     FIXTURE_EVENTS: eventsFile, FIXTURE_AUTH_METHOD: authMethod, FIXTURE_WEEKLY: '10', FIXTURE_FIVE_HOUR_RESET: '2000000000',
   };
   function run(args: string[]) {
@@ -139,6 +154,16 @@ test('tick crosses the five-hour reserve by starting the Claude factory fresh fr
   assert.ok(install >= 0 && auth > install);
   const invocation = recorded.find(event => event.command);
   assert.match(invocation.command, /^claude\b.*--model ['"]?claude-sonnet-5-5\b/);
+  assert.match(invocation.command, /--effort ['"]?medium\b/);
+  assert.deepEqual(invocation.roles, {
+    claude_fixture_explorer: { model: 'claude-haiku-5-5', effort: 'high' },
+    claude_fixture_implementer: { model: 'claude-sonnet-5-5', effort: 'medium' },
+    claude_fixture_reviewer: { model: 'claude-sonnet-5-5', effort: 'high' },
+  });
+  assert.deepEqual(invocation.reviewAssignments, [
+    { axis: 'Standards', name: 'claude_fixture_reviewer', model: 'claude-sonnet-5-5', effort: 'high' },
+    { axis: 'Spec', name: 'claude_fixture_reviewer', model: 'claude-sonnet-5-5', effort: 'high' },
+  ]);
   assert.equal(invocation.resumeSession, undefined);
   assert.match(invocation.command, /--permission-mode default/);
   assert.doesNotMatch(invocation.command, /--resume|old-codex-session|--dangerously-skip-permissions/);
@@ -183,13 +208,21 @@ test('a changed recovery checkpoint blocks the fresh Claude session', t => {
   assert.deepEqual(events(), []);
 });
 
-test('a non-subscription Claude login stops before the factory runs and closes the sandbox', t => {
-  const { cli, readiness, events } = setup(t, { authMethod: 'api_key' });
+test('a refused Claude launch closes its sandbox and preserves the verified Codex recovery', t => {
+  const { cli, readiness, checkpoint, events, directory } = setup(t, { authMethod: 'api_key' });
   readiness(claudeChecks);
   cli('arm');
+  checkpoint();
+  const path = join(directory, 'checkpoint.json');
+  const saved = readFileSync(path, 'utf8');
+
   assert.equal(cli('tick').phase, 'failed');
   assert.equal(events().some(event => event.command), false);
   assert.equal(events().at(-1).closed, true);
+  assert.equal(readFileSync(path, 'utf8'), saved);
+  const status = cli('status');
+  assert.equal(status.attempt, 'stopped-attempt');
+  assert.equal(status.recoveryAttempt, 'stopped-attempt');
 });
 
 test('stale Claude evidence never reaches the sandbox', t => {
@@ -227,4 +260,30 @@ test('a known budget hold wakes at the earlier Codex reset', t => {
   assert.equal(armed.phase, 'quota-waiting');
   assert.equal(armed.nextCheckAt, codexReset + 30);
   assert.deepEqual(events(), []);
+});
+
+test('an in-flight Codex reserve crossing stops and checkpoints the writer before a fresh Claude tick', t => {
+  const { cli, readiness, events, directory } = setup(t, { activeCodex: true });
+  readiness(claudeChecks);
+  assert.equal(cli('arm').phase, 'configured');
+  assert.equal(cli('plan').provider, 'codex');
+
+  const stopped = cli('tick');
+  assert.equal(stopped.phase, 'resume-pending');
+  assert.equal(stopped.reason, 'codex-five-hour-reserve');
+  assert.equal(stopped.recoveryAttempt, stopped.attempt);
+  const saved = JSON.parse(readFileSync(join(directory, 'checkpoint.json'), 'utf8'));
+  assert.equal(saved.provider, 'codex');
+  assert.equal(saved.sessionId, 'interrupted-codex-session');
+  assert.equal(JSON.parse(readFileSync(saved.sessionFilePath, 'utf8')).payload.id, saved.sessionId);
+  assert.deepEqual(events().filter(event => event.interrupted || event.closed), [
+    { interrupted: 'codex-five-hour-reserve' }, { closed: true },
+  ]);
+
+  assert.equal(cli('plan').provider, 'claude');
+  assert.equal(cli('tick').provider, 'claude');
+  const recorded = events();
+  const claude = recorded.findIndex(event => event.command?.startsWith('claude '));
+  assert.ok(claude > recorded.findIndex(event => event.closed));
+  assert.equal(recorded[claude].resumeSession, undefined);
 });

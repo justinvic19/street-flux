@@ -191,3 +191,23 @@ test('a successful result confirming zero usage in both breakdowns can record ze
   assert.equal(budget.shortSpendUsd, 0);
   assert.equal(budget.weeklySpendUsd, 0);
 });
+
+test('mixed priced and unpriced usage blocks before another provider call', async t => {
+  const directory = await runtime(t);
+  const sandbox = claudeSandbox(t, [init, {
+    ...terminal, total_cost_usd: 0.45,
+    modelUsage: {
+      'claude-sonnet-5-5': { inputTokens: 15, costUSD: 0.45 },
+      'claude-haiku-5-5': { inputTokens: 12 },
+    },
+  }]);
+  await assert.rejects(
+    runWithProvider(sandbox, claudeRole, directory, { prompt: 'Review' }, undefined, caps),
+    /claude-pricing-unknown/,
+  );
+  await assert.rejects(
+    runWithProvider(sandbox, claudeRole, directory, { prompt: 'Review' }, undefined, caps),
+    /claude-pricing-unknown/,
+  );
+  assert.equal(sandbox.run.mock.callCount(), 1);
+});

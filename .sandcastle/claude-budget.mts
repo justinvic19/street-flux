@@ -52,7 +52,7 @@ export function assessClaudeBudget(history: readonly ClaudeSpend[], cap: ClaudeB
   const sessions = new Set<string>();
   for (const entry of history) {
     if (entry?.uncertainty === 'claude-pricing-unknown') return unavailable(entry.uncertainty);
-    if (!record(entry) || !currency(entry.startedAt) || entry.startedAt > now
+    if (!record(entry) || entry.uncertainty !== undefined || !currency(entry.startedAt) || entry.startedAt > now
       || !record(entry.result) || !currency(entry.result.observedAt)
       || entry.result.observedAt < entry.startedAt || entry.result.observedAt > now
       || typeof entry.result.sessionId !== 'string' || !entry.result.sessionId
@@ -61,6 +61,7 @@ export function assessClaudeBudget(history: readonly ClaudeSpend[], cap: ClaudeB
       || (entry.result.modelUsage !== undefined && !record(entry.result.modelUsage))) {
       return unavailable('claude-spend-uncertain');
     }
+    if (hasUnpricedModelUsage(entry.result.modelUsage)) return unavailable('claude-pricing-unknown');
     sessions.add(entry.result.sessionId);
     results.push(entry.result);
   }
@@ -139,6 +140,17 @@ export type ClaudeInvocation = {
   observe: (line: string) => void;
 };
 
+const modelUsageCounts = ['inputTokens', 'outputTokens', 'cacheCreationInputTokens', 'cacheReadInputTokens', 'webSearchRequests', 'webFetchRequests'];
+
+function hasUnpricedModelUsage(modelUsage: Record<string, unknown> | undefined) {
+  return Object.values(modelUsage ?? {}).some(model => {
+    if (!record(model) || model.costBasis === 'unknown') return true;
+    const counts = modelUsageCounts.map(key => model[key]).filter(count => count !== undefined);
+    if (counts.some(count => !currency(count))) return true;
+    return counts.some(count => count !== 0) && (!currency(model.costUSD) || model.costUSD === 0);
+  });
+}
+
 function confirmsZeroUsage(usage: unknown, modelUsage: unknown) {
   if (!record(usage) || !record(modelUsage)) return false;
   const tokens = ['input_tokens', 'output_tokens', 'cache_creation_input_tokens', 'cache_read_input_tokens'];
@@ -177,7 +189,7 @@ function observeInvocation() {
           uncertainty = 'claude-spend-uncertain';
           return;
         }
-        if (record(event.modelUsage) && Object.values(event.modelUsage).some(model => record(model) && model.costBasis === 'unknown')) {
+        if (hasUnpricedModelUsage(event.modelUsage)) {
           uncertainty = 'claude-pricing-unknown';
           return;
         }
@@ -221,21 +233,22 @@ export async function meterClaudeInvocation<T>(
     // A controller interruption then leaves evidence even when no terminal output survives.
     await writeLedger(directory, [...history, { startedAt }]);
     const observer = observeInvocation();
-    let completed = false;
-    try {
-      const value = await invoke(observer.invocation);
-      completed = true;
-      return value;
-    } finally {
-      const result = observer.result();
-      if (!observer.started()) await writeLedger(directory, history);
-      else if (result && result.observedAt >= startedAt && !history.some(entry => entry.result?.sessionId === result.sessionId)) {
-        await writeLedger(directory, [...history, { startedAt, result }]);
-      } else {
-        const uncertainty = observer.uncertainty();
-        if (uncertainty) await writeLedger(directory, [...history, { startedAt, uncertainty }]);
-        if (completed) throw new Error(`Claude budget blocked: ${uncertainty ?? 'claude-spend-uncertain'}.`);
-      }
+    let call: { ok: true; value: T } | { ok: false; error: unknown };
+    try { call = { ok: true, value: await invoke(observer.invocation) }; }
+    catch (error) { call = { ok: false, error }; }
+
+    const result = observer.result();
+    const uncertainty = observer.uncertainty();
+    let unresolved = false;
+    if (!observer.started()) await writeLedger(directory, history);
+    else if (result && result.observedAt >= startedAt && !history.some(entry => entry.result?.sessionId === result.sessionId)) {
+      await writeLedger(directory, [...history, { startedAt, result }]);
+    } else {
+      unresolved = true;
+      if (uncertainty) await writeLedger(directory, [...history, { startedAt, uncertainty }]);
     }
+    if (!call.ok) throw call.error;
+    if (unresolved) throw new Error(`Claude budget blocked: ${uncertainty ?? 'claude-spend-uncertain'}.`);
+    return call.value;
   } finally { await rmdir(lock); }
 }

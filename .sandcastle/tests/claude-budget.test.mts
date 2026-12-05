@@ -31,3 +31,21 @@ test('the weekly reserve includes older spend and resets Monday at 00:00 UTC', (
     eligible: true, reason: 'claude-budget-available', shortSpendUsd: 7, weeklySpendUsd: 0, nextCheckAt: null,
   });
 });
+
+test('persisted uncertainty blocks even when an entry also carries a priced result', () => {
+  const entry = { ...spend('07T02:00:00', 0.45), uncertainty: 'claude-spend-uncertain' } as const;
+  const budget = assessClaudeBudget([entry], cap, at('07T04:00:00'));
+  assert.equal(budget.eligible, false);
+  assert.equal(budget.reason, 'claude-spend-uncertain');
+});
+
+test('persisted mixed priced and unpriced usage blocks despite a positive total', () => {
+  const entry = spend('07T02:00:00', 0.45);
+  entry.result!.modelUsage = {
+    'claude-sonnet-5-5': { inputTokens: 15, costUSD: 0.45 },
+    'claude-haiku-5-5': { inputTokens: 12, costUSD: 0 },
+  };
+  const budget = assessClaudeBudget([entry], cap, at('07T04:00:00'));
+  assert.equal(budget.eligible, false);
+  assert.equal(budget.reason, 'claude-pricing-unknown');
+});

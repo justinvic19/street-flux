@@ -28,4 +28,3 @@ test('only the five-hour reserve on its own selects Claude', () => {
   assert.equal(quotaDispatch(assess(reported)), 'wait');
   assert.equal(quotaDispatch(assess({ ...reserve, accountType: 'apiKey' })), 'stop');
 });
-
