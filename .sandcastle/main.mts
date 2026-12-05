@@ -96,7 +96,7 @@ async function main() {
         const snapshot = await ready(locked.job);
         if (['running', 'needs-human', 'awaiting-acceptance', 'completed', 'failed'].includes(locked.phase)) throw new Error('Inspect and reconfigure the stopped job before arming again.');
         const { quotaPreflight } = await import('./runner.mts');
-        const quota = await quotaPreflight(snapshot, assess(await readQuota()));
+        const quota = await quotaPreflight(directory, locked.job, snapshot, assess(await readQuota()));
         if (!quota.eligible && !quota.nextCheckAt) throw new Error('Live subscription quota is unavailable or has no known reset.');
         return await updateState(directory, state => {
           if (state.control !== locked.control) throw new Error('User controls changed during arming; runner remains unarmed.');

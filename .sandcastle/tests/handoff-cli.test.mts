@@ -9,7 +9,7 @@ import { test, type TestContext } from 'node:test';
 
 const source = fileURLToPath(new URL('../', import.meta.url));
 
-function setup(t: TestContext, authMethod = 'claude.ai') {
+function setup(t: TestContext, { authMethod = 'claude.ai', configuredBudget = true } = {}) {
   const root = mkdtempSync(join(tmpdir(), 'afk-handoff-'));
   t.after(() => rmSync(root, { recursive: true, force: true }));
   const repo = join(root, 'repo');
@@ -23,6 +23,7 @@ function setup(t: TestContext, authMethod = 'claude.ai') {
   symlinkSync(join(source, 'node_modules'), join(harness, 'node_modules'), 'dir');
   const project = JSON.parse(readFileSync(join(harness, 'project.example.json'), 'utf8'));
   project.base = git('rev-parse', 'HEAD');
+  if (configuredBudget) project.claudeBudget = { fiveHourCapUsd: 1, weeklyCapUsd: 10 };
   project.roles.claude = {};
   for (const kind of ['explorer', 'implementer', 'reviewer']) {
     const name = 'claude_fixture_' + kind;
@@ -41,7 +42,7 @@ rl.on('line', line => {
   if (id === undefined) return;
   const result = method === 'account/read' ? {account:{type:'chatgpt'}} : {
     rateLimits: { limitId: 'codex',
-      primary: { usedPercent: 85, windowDurationMins: 300, resetsAt: 2000000000 },
+      primary: { usedPercent: 85, windowDurationMins: 300, resetsAt: Number(process.env.FIXTURE_FIVE_HOUR_RESET) },
       secondary: { usedPercent: Number(process.env.FIXTURE_WEEKLY), windowDurationMins: 10080, resetsAt: 2100000000 }
     }
   };
@@ -72,7 +73,7 @@ registerHooks({ resolve(specifier, context, next) {
     ...process.env, PATH: root + delimiter + process.env.PATH,
     AFK_CODEX_BIN: fixtureQuota, AFK_HOST_GH_BIN: join(root, 'gh'),
     AFK_HOST_CODEX_HOME: join(root, 'absent-codex-auth'),
-    FIXTURE_EVENTS: eventsFile, FIXTURE_AUTH_METHOD: authMethod, FIXTURE_WEEKLY: '10',
+    FIXTURE_EVENTS: eventsFile, FIXTURE_AUTH_METHOD: authMethod, FIXTURE_WEEKLY: '10', FIXTURE_FIVE_HOUR_RESET: '2000000000',
   };
   function run(args: string[]) {
     const result = spawnSync(process.execPath, ['--import', preload, ...args], { cwd: repo, env, encoding: 'utf8', timeout: 10000 });
@@ -117,13 +118,13 @@ registerHooks({ resolve(specifier, context, next) {
     return join(evidenceDir, 'checks.txt');
   }
   const events = () => existsSync(eventsFile) ? readFileSync(eventsFile, 'utf8').trim().split('\n').map(line => JSON.parse(line)) : [];
-  return { cli, env, readiness, checkpoint, events };
+  return { cli, env, readiness, checkpoint, events, directory };
 }
 
 const claudeChecks = { claude: { subscription: true, models: true, standardsReview: true, specReview: true } };
 
 test('tick crosses the five-hour reserve by starting the Claude factory fresh from a verified Codex checkpoint', t => {
-  const { cli, readiness, checkpoint, events } = setup(t);
+  const { cli, readiness, checkpoint, events, directory } = setup(t);
   readiness(claudeChecks);
   assert.equal(cli('arm').phase, 'configured');
   checkpoint();
@@ -133,12 +134,22 @@ test('tick crosses the five-hour reserve by starting the Claude factory fresh fr
   assert.equal(result.phase, 'needs-human');
   const recorded = events();
   assert.equal(recorded[0].mountedPaths.includes('/home/agent/host-auth.json'), false);
-  assert.equal(recorded.some(event => event.exec === 'claude auth status'), true);
+  const install = recorded.findIndex(event => event.exec?.includes('npm ci'));
+  const auth = recorded.findIndex(event => event.exec === 'claude auth status');
+  assert.ok(install >= 0 && auth > install);
   const invocation = recorded.find(event => event.command);
   assert.match(invocation.command, /^claude\b.*--model ['"]?claude-sonnet-5-5\b/);
   assert.equal(invocation.resumeSession, undefined);
-  assert.doesNotMatch(invocation.command, /--resume|old-codex-session/);
+  assert.match(invocation.command, /--permission-mode default/);
+  assert.doesNotMatch(invocation.command, /--resume|old-codex-session|--dangerously-skip-permissions/);
   assert.equal(recorded.at(-1).closed, true);
+  const ledger = JSON.parse(readFileSync(join(directory, 'claude-spend.json'), 'utf8'));
+  assert.equal(ledger.invocations.length, 1);
+  assert.equal(ledger.invocations[0].result.costUsd, 0.5);
+  const saved = JSON.parse(readFileSync(join(directory, 'checkpoint.json'), 'utf8'));
+  assert.equal(saved.provider, 'claude');
+  assert.equal(saved.sessionId, 'claude-stub-session');
+  assert.equal(saved.sessionFilePath, null);
 });
 
 test('a Codex-only readiness receipt at the five-hour reserve retains the reset wait', t => {
@@ -173,7 +184,7 @@ test('a changed recovery checkpoint blocks the fresh Claude session', t => {
 });
 
 test('a non-subscription Claude login stops before the factory runs and closes the sandbox', t => {
-  const { cli, readiness, events } = setup(t, 'api_key');
+  const { cli, readiness, events } = setup(t, { authMethod: 'api_key' });
   readiness(claudeChecks);
   cli('arm');
   assert.equal(cli('tick').phase, 'failed');
@@ -188,5 +199,32 @@ test('stale Claude evidence never reaches the sandbox', t => {
   readiness(claudeChecks, false);
   assert.equal(cli('plan').reason, 'readiness-required');
   assert.throws(() => cli('tick'), /Real sandbox readiness must pass/);
+  assert.deepEqual(events(), []);
+});
+
+test('a missing Claude cap blocks fallback even with exact readiness', t => {
+  const { cli, readiness, events } = setup(t, { configuredBudget: false });
+  readiness(claudeChecks);
+  const armed = cli('arm');
+  assert.equal(armed.reason, 'claude-budget-not-configured');
+  assert.equal(armed.phase, 'quota-waiting');
+  assert.equal(armed.nextCheckAt, 2000000030);
+  cli('tick');
+  assert.deepEqual(events(), []);
+});
+
+test('a known budget hold wakes at the earlier Codex reset', t => {
+  const { cli, env, readiness, events, directory } = setup(t);
+  readiness(claudeChecks);
+  const observedAt = Date.now() - 1000;
+  const codexReset = Math.floor(observedAt / 1000) + 60;
+  env.FIXTURE_FIVE_HOUR_RESET = String(codexReset);
+  writeFileSync(join(directory, 'claude-spend.json'), JSON.stringify({
+    version: 1, invocations: [{ startedAt: observedAt - 500, result: { observedAt, sessionId: 'earlier-fixture', costUsd: 0.9 } }],
+  }));
+  const armed = cli('arm');
+  assert.equal(armed.reason, 'claude-five-hour-reserve');
+  assert.equal(armed.phase, 'quota-waiting');
+  assert.equal(armed.nextCheckAt, codexReset + 30);
   assert.deepEqual(events(), []);
 });

@@ -2,6 +2,7 @@ import { readFile, realpath } from 'node:fs/promises';
 import { dirname, isAbsolute, resolve, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { isDeepStrictEqual } from 'node:util';
+import { validClaudeBudget, type ClaudeBudget } from './claude-budget.mts';
 
 export type RoleProvider = 'codex' | 'claude';
 export type RoleFile<Provider extends RoleProvider = RoleProvider> = { name: string; file: string; provider: Provider };
@@ -13,6 +14,7 @@ export type Project = {
   requiredClosedIssues: number[]; dockerImage: string; taskNamePrefix: string;
   roles: RoleFiles<'codex'> & { claude?: RoleFiles<'claude'> };
   routingFile: string; instructionsFile: string;
+  claudeBudget?: ClaudeBudget;
   verification: { install: Omit<Check, 'name'>; checks: Check[] };
 };
 export const defaultProjectFile = fileURLToPath(new URL('./project.json', import.meta.url));
@@ -78,7 +80,7 @@ function projectRoles(value: unknown, root: string): Project['roles'] {
 }
 export async function loadProject(path = defaultProjectFile): Promise<Project> {
   const value = object(JSON.parse(await readFile(path, 'utf8')), 'project');
-  fields(value, ['version', 'id', 'repository', 'spec', 'tickets', 'base', 'branch', 'requiredClosedIssues', 'dockerImage', 'taskNamePrefix', 'roles', 'routingFile', 'instructionsFile', 'verification']);
+  fields(value, ['version', 'id', 'repository', 'spec', 'tickets', 'base', 'branch', 'requiredClosedIssues', 'dockerImage', 'taskNamePrefix', 'roles', 'routingFile', 'instructionsFile', 'verification', 'claudeBudget']);
   if (value.version !== 1) throw new Error('Unsupported project configuration version.');
   string(value.id, 'id', /^[a-z0-9][a-z0-9-]{0,47}$/);
   string(value.repository, 'repository', /^[A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+$/);
@@ -89,6 +91,13 @@ export async function loadProject(path = defaultProjectFile): Promise<Project> {
   string(value.dockerImage, 'dockerImage', /^[a-z0-9][a-z0-9._:/-]*$/);
   string(value.taskNamePrefix, 'taskNamePrefix', /^[A-Za-z0-9][A-Za-z0-9_-]{0,63}$/);
   const roles = projectRoles(value.roles, dirname(path));
+  if (value.claudeBudget !== undefined) {
+    const budget = object(value.claudeBudget, 'claudeBudget');
+    fields(budget, ['fiveHourCapUsd', 'weeklyCapUsd', 'reservePercent']);
+    if (!validClaudeBudget(budget)) {
+      throw new Error('Invalid project configuration: claudeBudget requires positive fiveHourCapUsd and weeklyCapUsd, with an optional reservePercent from 0 to below 100.');
+    }
+  }
   string(value.routingFile, 'routingFile'); projectPath(dirname(path), value.routingFile);
   string(value.instructionsFile, 'instructionsFile');
   string(await readContextFile(dirname(path), value.instructionsFile), 'instructions file content');
