@@ -215,7 +215,7 @@ function DesignImage({ image, caption }: { image: NonNullable<DesignEntry['image
   const [failed, setFailed] = useState(false);
   return <figure className="design-image">
     {failed ? <p>Image unavailable. {image.alt}</p> :
-      <img src={image.path} alt={image.alt} onError={() => setFailed(true)} />}
+      <img src={image.src} alt={image.alt} onError={() => setFailed(true)} />}
     <figcaption>
       <p>{caption}</p>
       <p>Credit: {image.credit}</p>

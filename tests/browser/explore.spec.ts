@@ -21,7 +21,11 @@ test('every checked case is selectable from the accessible list and real map wit
     await expect(design.getByRole('link').first()).toBeVisible();
     const designLinks = await design.getByRole('link').evaluateAll(links => links.map(link => link.getAttribute('href')));
     const text = await detail.innerText();
+
+    await page.reload();
+    await expect(detail).toHaveCount(0);
     const mapControl = page.getByRole('button', { name: `Select ${name} on map`, exact: true });
+    await expect(mapControl).toHaveAttribute('aria-pressed', 'false');
     if (name === 'Friar Street enhancements') {
       // The centre of a curved SVG path's bounding rectangle can miss its painted stroke.
       await mapControl.scrollIntoViewIfNeeded();
@@ -31,6 +35,7 @@ test('every checked case is selectable from the accessible list and real map wit
       });
       await page.mouse.click(point.x, point.y);
     } else await mapControl.click();
+    await expect(mapControl).toHaveAttribute('aria-pressed', 'true');
     await expect(detail).toHaveText(text, { useInnerText: true });
     expect(await design.getByRole('link').evaluateAll(links => links.map(link => link.getAttribute('href')))).toEqual(designLinks);
     await expect(design.locator('img')).toHaveCount(0);

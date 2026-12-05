@@ -11,6 +11,7 @@ test('synthetic permitted design image and its context are equivalent after list
   const image = design.getByRole('img', { name: alt });
   await expect(image).toBeVisible();
   await expect(image).toHaveJSProperty('naturalWidth', 480);
+  await expect(image).toHaveAttribute('src', /^data:image\/png;base64,/);
   await expect(design).toContainText('Proposal visualisation · Synthetic pavilion revision B');
   await expect(design).toContainText('Synthetic example: the proposal shows a pavilion beside a path.');
   await expect(design).toContainText('Synthetic example only. The design does not establish construction or a boundary.');
@@ -41,6 +42,8 @@ for (const { reason, query, rights } of [
   { reason: 'unverified reuse', query: 'permission=unverified' },
   { reason: 'conflicting candidate rights', query: 'permission=conflicting', rights: 'Embedding permission and image credit are unverified.' },
   { reason: 'a substituted local asset', query: 'asset=substituted' },
+  { reason: 'matching attestations for different bytes', query: 'asset=wrong-attestation' },
+  { reason: 'changed bytes at the checked path', query: 'asset=changed-bytes' },
 ]) {
   test(`source context stays links-only with ${reason}`, async ({ page }) => {
     const imageRequests: string[] = [];
@@ -63,11 +66,15 @@ for (const { reason, query, rights } of [
 }
 
 test('failed image loading retains the description, attribution and usable selected details', async ({ page }) => {
-  await page.route('**/synthetic-pavilion.png', route => route.abort('failed'));
+  await page.route('**/harness.html?case=design-image', async route => {
+    const response = await route.fetch({ maxRedirects: 0 });
+    await route.fulfill({
+      response,
+      headers: { ...response.headers(), 'content-security-policy': "img-src 'self' https://tile.openstreetmap.org" },
+    });
+  });
   await page.goto(harness);
-  const failed = page.waitForEvent('requestfailed', request => request.url().endsWith('/synthetic-pavilion.png'));
   await page.getByRole('button', { name: 'Synthetic proposal', exact: true }).click();
-  await failed;
 
   const detail = page.getByRole('region', { name: 'Selected change' });
   const design = detail.getByRole('region', { name: 'Design context' });

@@ -1,3 +1,5 @@
+import { createHash } from 'node:crypto';
+import { readFileSync } from 'node:fs';
 import { expect, test } from 'vitest';
 import { shapeSchema, validateCatalogue } from '../src/catalogue';
 import { syntheticCatalogue } from './fixtures/synthetic';
@@ -101,7 +103,26 @@ test.each([
   ]) });
 });
 
+const pavilionPath = syntheticDesignContext.image.path;
+const pavilionBytes = readFileSync(new URL('./browser/fixtures/synthetic-pavilion.png', import.meta.url));
+const checkedPavilion = {
+  sha256: createHash('sha256').update(pavilionBytes).digest('hex'),
+  src: `data:image/png;base64,${pavilionBytes.toString('base64')}`,
+};
+const changedBytes = Buffer.concat([pavilionBytes, Buffer.from([0])]);
+const changedPavilion = {
+  sha256: createHash('sha256').update(changedBytes).digest('hex'),
+  src: `data:image/png;base64,${changedBytes.toString('base64')}`,
+};
+const checkedAssets = new Map([[pavilionPath, checkedPavilion]]);
+
 test.each([
+  { reason: 'missing packaged bytes', assets: new Map() },
+  { reason: 'changed packaged bytes at the same path', assets: new Map([[pavilionPath, changedPavilion]]) },
+  { reason: 'matching attestations for different bytes', image: {
+    verifiedAsset: { ...syntheticDesignContext.image.verifiedAsset, sha256: '0'.repeat(64) },
+    reuse: { ...syntheticDesignContext.image.reuse, assetSha256: '0'.repeat(64) },
+  } },
   { reason: 'an unresolved candidate rights note', context: { imageRights: 'Embedding permission and image credit are unverified.' } },
   { reason: 'a substituted local asset', image: { path: '/tests/browser/fixtures/unchecked-pavilion.png' } },
   { reason: 'reuse evidence for different content', image: { reuse: { ...syntheticDesignContext.image.reuse, assetSha256: '0'.repeat(64) } } },
@@ -114,14 +135,14 @@ test.each([
   { reason: 'a remote image path', image: { path: '//example.org/synthetic-pavilion.png' } },
   { reason: 'an undated construction photograph', image: { verifiedAsset: { ...syntheticDesignContext.image.verifiedAsset, depiction: 'Construction photograph' } },
     context: { depiction: 'Construction photograph', eventDate: null } },
-])('synthetic: $reason retains links-only source context', ({ image, context }) => {
+])('synthetic: $reason retains links-only source context', ({ image, context, assets = checkedAssets }) => {
   const input = syntheticCatalogue();
   Object.assign(input.records[0], { designContext: [{
     ...syntheticDesignContext,
     ...context,
     image: { ...syntheticDesignContext.image, ...image },
   }] });
-  const result = validateCatalogue(input);
+  const result = validateCatalogue(input, assets);
   expect(result).toMatchObject({ success: true, catalogue: { records: [{ designContext: [{
     sourceLinkLabel: 'Synthetic proposal design report',
     caption: 'Synthetic example: the proposal shows a pavilion beside a path.',

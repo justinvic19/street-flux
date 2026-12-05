@@ -39,14 +39,6 @@ const designContext = z.object({
   supportingEvidence: z.array(claim).min(1).optional(),
   // Invalid image metadata cannot take the underlying source context offline.
   image: designImage.optional().catch(undefined),
-}).transform(({ image, ...context }) => {
-  const eligible = image && context.imageRights === undefined &&
-    image.path === image.verifiedAsset.path &&
-    image.reuse.assetSha256 === image.verifiedAsset.sha256 &&
-    image.verifiedAsset.depiction === context.depiction &&
-    image.verifiedAsset.version === context.version &&
-    (context.depiction !== 'Construction photograph' || context.eventDate !== null);
-  return { ...context, image: eligible ? image : undefined };
 });
 
 export const coordinateSchema = z.tuple([z.number().min(-180).max(180), z.number().min(-90).max(90)]);
@@ -97,17 +89,47 @@ const schema = z.object({
   })),
 });
 
-export type Catalogue = z.infer<typeof schema>;
-export type Record = Catalogue['records'][number];
+type ParsedCatalogue = z.infer<typeof schema>;
+type ParsedRecord = ParsedCatalogue['records'][number];
+type DesignContext = NonNullable<ParsedRecord['designContext']>[number];
+
+export type CheckedDesignImage = Readonly<{ sha256: string; src: string }>;
+
+function bindDesignImage({ image, ...context }: DesignContext, checkedImages: ReadonlyMap<string, CheckedDesignImage>) {
+  const checked = image && checkedImages.get(image.path);
+  const eligible = image && checked && context.imageRights === undefined &&
+    image.path === image.verifiedAsset.path &&
+    checked.sha256 === image.verifiedAsset.sha256 &&
+    checked.sha256 === image.reuse.assetSha256 &&
+    image.verifiedAsset.depiction === context.depiction &&
+    image.verifiedAsset.version === context.version &&
+    (context.depiction !== 'Construction photograph' || context.eventDate !== null);
+  return { ...context, image: eligible ? { ...image, src: checked.src } : undefined };
+}
+
+export type Record = Omit<ParsedRecord, 'designContext'> & { designContext?: ReturnType<typeof bindDesignImage>[] };
+export type Catalogue = Omit<ParsedCatalogue, 'records'> & { records: Record[] };
 export type Shape = z.infer<typeof shapeSchema>;
 export type Issue = { path: string; message: string };
 export type Validation = { success: true; catalogue: Catalogue; warnings: Issue[] } | { success: false; errors: Issue[] };
 
-/** Checks publishable structure, not whether a source claim is true. */
-export function validateCatalogue(input: unknown): Validation {
+/**
+ * Checks publishable structure and binds images to packaged bytes.
+ * checkedImages comes from the application boundary, independently of catalogue metadata.
+ */
+export function validateCatalogue(
+  input: unknown,
+  checkedImages: ReadonlyMap<string, CheckedDesignImage> = new Map(),
+): Validation {
   const parsed = schema.safeParse(input);
   if (!parsed.success) return { success: false, errors: parsed.error.issues.map(i => ({ path: i.path.join('.'), message: i.message })) };
-  const catalogue = parsed.data;
+  const catalogue: Catalogue = {
+    ...parsed.data,
+    records: parsed.data.records.map(record => ({
+      ...record,
+      designContext: record.designContext?.map(context => bindDesignImage(context, checkedImages)),
+    })),
+  };
   const errors: Issue[] = [];
   const warnings: Issue[] = [];
   function unique(items: { id: string }[], path: string) {
