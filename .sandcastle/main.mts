@@ -26,11 +26,16 @@ function assertScheduledIdentity(state: State, command: string) {
 async function ready(job: NonNullable<Awaited<ReturnType<typeof readState>>['job']>) {
   try {
     const receipt = JSON.parse(await readFile(join(directory, 'readiness.json'), 'utf8'));
-    if (!receipt.ready) throw new Error('stale');
+    if (receipt.ready !== true) throw new Error('stale');
     const { contextSnapshot } = await import('./sandbox.mts');
     const snapshot = await contextSnapshot(job);
     if (receipt.fingerprint !== snapshot.fingerprint) throw new Error('stale');
-    return snapshot;
+    const claude = receipt.checks?.claude;
+    return {
+      ...snapshot,
+      claudeReady: claude?.subscription === true && claude?.models === true &&
+        claude?.standardsReview === true && claude?.specReview === true,
+    };
   } catch { throw new Error('Real sandbox readiness must pass for this exact harness, image and job before arming or running.'); }
 }
 async function main() {
@@ -58,10 +63,10 @@ async function main() {
     case 'plan': {
       if (current.paused || !current.armed) return { eligible: false, reason: current.paused ? 'user-paused' : 'not-armed' };
       if (!current.job) return { eligible: false, reason: 'missing-scope' };
-      try { await ready(current.job); }
-      catch { return { eligible: false, reason: 'readiness-required' }; }
+      const snapshot = await ready(current.job).catch(() => undefined);
+      if (!snapshot) return { eligible: false, reason: 'readiness-required' };
       const { dispatchDecision } = await import('./runner.mts');
-      return dispatchDecision(directory);
+      return dispatchDecision(directory, snapshot);
     }
     case 'check-ready': {
       if (!current.job) throw new Error('Real sandbox readiness requires a configured approved job.');
@@ -88,9 +93,10 @@ async function main() {
       try {
         const locked = await readState(directory);
         if (!locked.job) throw new Error('Missing approved job.');
-        await ready(locked.job);
+        const snapshot = await ready(locked.job);
         if (['running', 'needs-human', 'awaiting-acceptance', 'completed', 'failed'].includes(locked.phase)) throw new Error('Inspect and reconfigure the stopped job before arming again.');
-        const quota = assess(await readQuota());
+        const { quotaPreflight } = await import('./runner.mts');
+        const quota = await quotaPreflight(snapshot, assess(await readQuota()));
         if (!quota.eligible && !quota.nextCheckAt) throw new Error('Live subscription quota is unavailable or has no known reset.');
         return await updateState(directory, state => {
           if (state.control !== locked.control) throw new Error('User controls changed during arming; runner remains unarmed.');

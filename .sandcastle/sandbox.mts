@@ -26,6 +26,7 @@ export type ContextSnapshot = {
   fingerprint: string; imageId: string; instructions: string; routing: string;
   roles: SnapshotRoles & { claude?: SnapshotRoles };
 };
+export type ReadySnapshot = ContextSnapshot & { claudeReady: boolean };
 export class SandboxSafetyError extends Error {}
 export class RecoveryError extends Error {}
 export type Receipt = { ready: boolean; fingerprint: string; checkedAt: string; branch: string; checks: Record<string, unknown>; sessionId?: string; preservedWorktreePath?: string };
@@ -168,7 +169,7 @@ async function durableWork(job: Job, directory: string, preservedWorktreePath: s
 export async function recoveryCheckpoint(job: Job, directory: string, attempt: string) {
   try {
     const checkpoint = JSON.parse(await readFile(join(directory, 'checkpoint.json'), 'utf8'));
-    if (checkpoint.attempt !== attempt || !isDeepStrictEqual(checkpoint.job, job) || !Number.isFinite(Date.parse(checkpoint.closedAt))) throw new Error('Checkpoint does not match the stopped attempt and approved job.');
+    if ((checkpoint.provider !== undefined && checkpoint.provider !== 'codex') || checkpoint.attempt !== attempt || !isDeepStrictEqual(checkpoint.job, job) || !Number.isFinite(Date.parse(checkpoint.closedAt))) throw new Error('Checkpoint does not match the stopped attempt and approved job.');
     const { sessionId, sessionFilePath, preservedWorktreePath } = checkpoint;
     if (typeof sessionId !== 'string' || !/^[a-zA-Z0-9-]+$/.test(sessionId) || typeof sessionFilePath !== 'string' || !basename(sessionFilePath).endsWith(`-${sessionId}.jsonl`)) throw new Error('A captured session matching the stopped attempt is missing.');
     const sessions = await realpath(join(directory, 'sessions'));
@@ -185,19 +186,23 @@ export async function recoveryCheckpoint(job: Job, directory: string, attempt: s
     throw new RecoveryError(`Recovery checkpoint requires inspection: ${(error as Error).message}`, { cause: error });
   }
 }
-async function open(job: Job, directory: string, branch: string, snapshot: ContextSnapshot, failSetup = false, recovery?: Awaited<ReturnType<typeof recoveryCheckpoint>>) {
+async function open(job: Job, directory: string, branch: string, snapshot: ContextSnapshot, failSetup = false, recovery?: Awaited<ReturnType<typeof recoveryCheckpoint>>, selectedProvider: RoleProvider = 'codex') {
   if (process.platform === 'win32') throw new Error('Run Sandcastle inside WSL2; native Windows drive-letter mounts are incompatible with this pinned SDK.');
   const remote = await host('git', ['remote', 'get-url', 'origin']);
   const repository = /^(?:https:\/\/github\.com\/|git@github\.com:)([^/]+\/[^/]+?)(?:\.git)?$/.exec(remote)?.[1];
   if (repository?.toLowerCase() !== job.repository.toLowerCase()) throw new Error('Configured GitHub repository does not match this checkout origin.');
   await host('git', ['check-ref-format', '--branch', job.branch]);
-  const auth = join(process.env.AFK_HOST_CODEX_HOME ?? process.env.STREETFLUX_HOST_CODEX_HOME ?? join(homedir(), '.codex'), 'auth.json');
-  await access(auth);
+  const auth = selectedProvider === 'codex'
+    ? join(process.env.AFK_HOST_CODEX_HOME ?? process.env.STREETFLUX_HOST_CODEX_HOME ?? join(homedir(), '.codex'), 'auth.json')
+    : null;
+  if (auth) await access(auth);
   const context = await mkdtemp(join(directory, `context-${job.id}-`));
   const workspace = workspacePath(job, directory);
   await mkdir(join(workspace, 'evidence'), { recursive: true, mode: 0o700 });
+  const roles = selectedProvider === 'codex' ? snapshot.roles : snapshot.roles.claude;
+  if (!roles) throw new Error('Selected provider roles are missing.');
   for (const key of roleKinds) {
-    const { name, contents } = snapshot.roles[key];
+    const { name, contents } = roles[key];
     await writeFile(join(context, `${name}.toml`), contents);
   }
   await writeFile(join(context, 'model-routing.md'), snapshot.routing);
@@ -216,10 +221,11 @@ async function open(job: Job, directory: string, branch: string, snapshot: Conte
   let sandbox: Sandbox;
   try { sandbox = await worktree.createSandbox({
     sandbox: docker({ imageName: snapshot.imageId, containerUid: 1000, containerGid: 1000,
-      mounts: [{ hostPath: auth, sandboxPath: '/home/agent/host-auth.json', readonly: true }, { hostPath: context, sandboxPath: '/home/agent/afk-context', readonly: true }, { hostPath: workspace, sandboxPath: workspace }],
-      env: { GH_TOKEN: token, OPENAI_API_KEY: '', OPENAI_KEY: '', AFK_WORKSPACE: workspace }, cpus: 6, memory: '8g', pidsLimit: 1024 }),
+      mounts: [...(auth ? [{ hostPath: auth, sandboxPath: '/home/agent/host-auth.json', readonly: true }] : []), { hostPath: context, sandboxPath: '/home/agent/afk-context', readonly: true }, { hostPath: workspace, sandboxPath: workspace }],
+      env: { GH_TOKEN: token, OPENAI_API_KEY: '', OPENAI_KEY: '', AFK_WORKSPACE: workspace,
+        ...(selectedProvider === 'claude' ? { ANTHROPIC_API_KEY: '', ANTHROPIC_AUTH_TOKEN: '' } : {}) }, cpus: 6, memory: '8g', pidsLimit: 1024 }),
     hooks: { sandbox: { onSandboxReady: [
-      { command: 'test -w "$AFK_WORKSPACE/evidence" && mkdir -p "$HOME/.codex/agents" && install -m 600 /home/agent/host-auth.json "$HOME/.codex/auth.json" && cp /home/agent/afk-context/*.toml "$HOME/.codex/agents/" && printf "%s\\n" "For authorised task routing, read /home/agent/afk-context/model-routing.md. Read /home/agent/afk-context/project-instructions.md. Follow project AGENTS.md and unchanged upstream skills. Human acceptance before main merge is required. Put subordinate worktrees under $AFK_WORKSPACE and save verification and review evidence in $AFK_WORKSPACE/evidence." > "$HOME/.codex/AGENTS.md"' + (failSetup ? ' && false' : '') },
+      { command: selectedProvider === 'claude' ? 'test -w "$AFK_WORKSPACE/evidence"' : 'test -w "$AFK_WORKSPACE/evidence" && mkdir -p "$HOME/.codex/agents" && install -m 600 /home/agent/host-auth.json "$HOME/.codex/auth.json" && cp /home/agent/afk-context/*.toml "$HOME/.codex/agents/" && printf "%s\\n" "For authorised task routing, read /home/agent/afk-context/model-routing.md. Read /home/agent/afk-context/project-instructions.md. Follow project AGENTS.md and unchanged upstream skills. Human acceptance before main merge is required. Put subordinate worktrees under $AFK_WORKSPACE and save verification and review evidence in $AFK_WORKSPACE/evidence." > "$HOME/.codex/AGENTS.md"' + (failSetup ? ' && false' : '') },
     ] } },
   }); } catch (error) { await noActiveSandbox(job, undefined, snapshot.imageId); await closeWorktree(worktree.worktreePath); throw error; }
   const closeSandbox = sandbox.close.bind(sandbox);
@@ -390,9 +396,30 @@ export async function probe(job: Job, directory: string, signal: AbortSignal, re
   } finally { if (!closed) await sandbox.close(); }
 }
 
-export async function runJob(job: Job, directory: string, signal: AbortSignal, snapshot: ContextSnapshot, attempt: string, recovery?: Awaited<ReturnType<typeof recoveryCheckpoint>>) {
+async function requireSubscription(sandbox: Sandbox, selected: Role) {
+  if (selected.provider === 'claude') {
+    const auth = await sandbox.exec('claude auth status');
+    let status;
+    try { status = JSON.parse(auth.stdout); } catch { /* Unreadable status cannot authorise dispatch. */ }
+    if (auth.exitCode === 0 && status?.loggedIn === true && status.authMethod === 'claude.ai') return;
+    throw new Error('Claude subscription authentication is not available in the sandbox.');
+  }
+  const auth = await sandbox.exec('codex login status');
+  if (auth.exitCode !== 0 || !/ChatGPT/i.test(auth.stdout + auth.stderr)) throw new Error('Subscription authentication is not available in the sandbox.');
+}
+
+export async function runJob(job: Job, directory: string, signal: AbortSignal, snapshot: ReadySnapshot, attempt: string, recovery?: Awaited<ReturnType<typeof recoveryCheckpoint>>, selectedProvider: RoleProvider = 'codex') {
+  const roles = selectedProvider === 'codex' ? snapshot.roles : snapshot.roles.claude;
+  if (!roles || (selectedProvider === 'claude' && !snapshot.claudeReady)) throw new Error('Selected provider readiness is missing.');
+  const selected = roles.implementer.selected;
+  const claudeRouting = selectedProvider === 'claude'
+    ? ' Use the verified Claude Code role routing for this invocation: ' + roleKinds.map(kind => {
+        const role = roles[kind];
+        return `${kind} ${role.name} (${role.selected.model}, ${role.selected.effort} effort)`;
+      }).join(', ') + '.'
+    : '';
   const before = new Set((await registeredWorktrees()).map(entry => entry.path));
-  const sandbox = await open(job, directory, job.branch, snapshot, false, recovery);
+  const sandbox = await open(job, directory, job.branch, snapshot, false, recovery, selectedProvider);
   let observedSession: string | undefined;
   let capturedSession: string | undefined;
   let result: Awaited<ReturnType<Sandbox['run']>>;
@@ -400,13 +427,11 @@ export async function runJob(job: Job, directory: string, signal: AbortSignal, s
   let deliveryCommit: string | undefined;
   try {
     signal.throwIfAborted();
-    const auth = await sandbox.exec('codex login status');
-    if (auth.exitCode !== 0 || !/ChatGPT/i.test(auth.stdout + auth.stderr)) throw new Error('Subscription authentication is not available in the sandbox.');
+    await requireSubscription(sandbox, selected);
     await checked(sandbox, directory, 'job-install', job.verification.install.command, job.verification.install.timeoutSeconds * 1000);
     signal.throwIfAborted();
-    const selected = snapshot.roles.implementer.selected;
-    result = await sandbox.run({ agent: provider(selected, directory, id => { observedSession = id; }), maxIterations: 1, signal, ...(recovery ? { resumeSession: recovery.sessionId } : {}), logging: { type: 'file', path: join(directory, `job-${Date.now()}.log`) },
-      prompt: `Use the installed $mattpocock-skills:implement-spec to implement only https://github.com/${job.repository}/issues/${job.spec} and its approved tickets ${job.tickets.map(number => `#${number}`).join(", ")}. Preserve existing approved work at ${job.base}; do not repeat completed tickets or reset preserved changes. Continue the dependency frontier using GitHub native dependencies. Follow project AGENTS.md and /home/agent/afk-context/model-routing.md, unchanged upstream TDD and fresh independent Standards/Spec review. The project verification commands are ${JSON.stringify(job.verification.checks)}. Run relevant checks during implementation; the controller will also run these configured checks on any final candidate before offering acceptance. Use ${job.branch} as the existing integration branch, with implementers in separate worktrees under "${workspacePath(job, directory)}/workers". Save durable verification and review evidence under "${workspacePath(job, directory)}/evidence". Pass these paths to every subordinate. On recovery, inspect existing worktree status, branch revisions and evidence before assigning work. Reuse intact worktrees and their branches; stop and report missing expected work or evidence. Return to the integration branch before finishing. Use experiment branches and local integration only. Read /home/agent/afk-context/project-instructions.md for project-specific constraints. Project configuration and instructions do not waive TDD, required independent reviews, explicit pauses, approved scope or human acceptance. No push, main changes, deployment, paid fallback or reset redemption. Stop for a consequential unresolved decision or once the scope is ready for human acceptance. End with the exact final line AFK_READY_FOR_HUMAN ${job.branch} FULL_40_CHARACTER_COMMIT_SHA only when the full approved scope has been verified and independently reviewed; otherwise explain the blocker. Completion wording alone is not human acceptance.` });
+    result = await sandbox.run({ agent: provider(selected, directory, id => { observedSession = id; }), maxIterations: 1, signal, ...(recovery && selected.provider === 'codex' ? { resumeSession: recovery.sessionId } : {}), logging: { type: 'file', path: join(directory, `job-${Date.now()}.log`) },
+      prompt: `Use the installed $mattpocock-skills:implement-spec to implement only https://github.com/${job.repository}/issues/${job.spec} and its approved tickets ${job.tickets.map(number => `#${number}`).join(", ")}. Preserve existing approved work at ${job.base}; do not repeat completed tickets or reset preserved changes. Continue the dependency frontier using GitHub native dependencies. Follow project AGENTS.md and /home/agent/afk-context/model-routing.md, unchanged upstream TDD and fresh independent Standards/Spec review.${claudeRouting} The project verification commands are ${JSON.stringify(job.verification.checks)}. Run relevant checks during implementation; the controller will also run these configured checks on any final candidate before offering acceptance. Use ${job.branch} as the existing integration branch, with implementers in separate worktrees under "${workspacePath(job, directory)}/workers". Save durable verification and review evidence under "${workspacePath(job, directory)}/evidence". Pass these paths to every subordinate. On recovery, inspect existing worktree status, branch revisions and evidence before assigning work. Reuse intact worktrees and their branches; stop and report missing expected work or evidence. Return to the integration branch before finishing. Use experiment branches and local integration only. Read /home/agent/afk-context/project-instructions.md for project-specific constraints. Project configuration and instructions do not waive TDD, required independent reviews, explicit pauses, approved scope or human acceptance. No push, main changes, deployment, paid fallback or reset redemption. Stop for a consequential unresolved decision or once the scope is ready for human acceptance. End with the exact final line AFK_READY_FOR_HUMAN ${job.branch} FULL_40_CHARACTER_COMMIT_SHA only when the full approved scope has been verified and independently reviewed; otherwise explain the blocker. Completion wording alone is not human acceptance.` });
     capturedSession = result.iterations.at(-1)?.sessionFilePath;
     const actualBranch = await sandbox.exec('git branch --show-current');
     if (actualBranch.exitCode !== 0 || actualBranch.stdout.trim() !== job.branch) throw new Error('Upstream returned on a different integration branch; inspect its preserved work before accepting.');
@@ -416,7 +441,7 @@ export async function runJob(job: Job, directory: string, signal: AbortSignal, s
       verifiedCommit = candidate;
     }
   } finally {
-    if (observedSession && !capturedSession) {
+    if (selected.provider === 'codex' && observedSession && !capturedSession) {
       try { capturedSession = await captureInterrupted(sandbox, directory, observedSession); }
       catch { /* An incomplete checkpoint requires human inspection before dispatch. */ }
     }
@@ -433,7 +458,7 @@ export async function runJob(job: Job, directory: string, signal: AbortSignal, s
       const work = await durableWork(job, directory, preservedWorktreePath, before);
       const sessionDigest = capturedSession ? await fileDigest(capturedSession) : null;
       const temporary = join(directory, `checkpoint-${attempt}.tmp`);
-      await writeFile(temporary, JSON.stringify({ job, attempt, work, sessionId: observedSession ?? null, sessionFilePath: capturedSession ?? null, sessionDigest, closedAt: new Date().toISOString(), preservedWorktreePath }, null, 2), { flag: 'wx', mode: 0o600 });
+      await writeFile(temporary, JSON.stringify({ job, attempt, provider: selected.provider, work, sessionId: observedSession ?? null, sessionFilePath: capturedSession ?? null, sessionDigest, closedAt: new Date().toISOString(), preservedWorktreePath }, null, 2), { flag: 'wx', mode: 0o600 });
       await rename(temporary, join(directory, 'checkpoint.json'));
     }
   }

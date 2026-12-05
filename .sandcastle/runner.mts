@@ -4,8 +4,8 @@ import { join } from 'node:path';
 import { execFile } from 'node:child_process';
 import { isDeepStrictEqual, promisify } from 'node:util';
 import { readState, updateState, type State } from './state.mts';
-import { assess, readQuota } from './quota.mts';
-import { runJob, repoRoot, SandboxSafetyError, RecoveryError, recoveryCheckpoint, type ContextSnapshot } from './sandbox.mts';
+import { assess, quotaDispatch, readQuota } from './quota.mts';
+import { runJob, repoRoot, SandboxSafetyError, RecoveryError, recoveryCheckpoint, type ReadySnapshot } from './sandbox.mts';
 
 const exec = promisify(execFile);
 export async function acceptDelivery(directory: string, note: string) {
@@ -29,24 +29,37 @@ async function recoveryFor(state: State, directory: string) {
   catch (error) { if ((error as NodeJS.ErrnoException).code === 'ENOENT') return; throw error; }
   throw new RecoveryError('An unverified checkpoint remains. Inspect and archive it before configuring a fresh handoff.');
 }
-export async function dispatchDecision(directory: string) {
+export async function quotaPreflight(snapshot: ReadySnapshot, quota: ReturnType<typeof assess>) {
+  const provider = quotaDispatch(quota);
+  if (provider === 'codex') return { eligible: true, provider, reason: quota.reason, nextCheckAt: null } as const;
+  if (provider === 'claude' && snapshot.claudeReady && snapshot.roles.claude) {
+    return { eligible: true, provider, reason: 'codex-five-hour-reserve', nextCheckAt: null } as const;
+  }
+  return {
+    eligible: false,
+    reason: provider === 'claude' ? 'claude-readiness-required' : quota.reason,
+    nextCheckAt: quota.nextCheckAt,
+  } as const;
+}
+
+export async function dispatchDecision(directory: string, snapshot: ReadySnapshot) {
   const state = await readState(directory);
-  if (state.paused || !state.armed) return { eligible: false, reason: state.paused ? 'user-paused' : 'not-armed', phase: state.phase, nextCheckAt: null };
-  if (state.phase === 'running') return { eligible: false, reason: 'Previous controller stopped without a completed checkpoint; inspect preserved work before recovery.', phase: 'needs-human', nextCheckAt: null };
-  if (state.nextCheckAt && Date.now() / 1000 < state.nextCheckAt) return { eligible: false, reason: 'waiting-reset', phase: 'quota-waiting', nextCheckAt: state.nextCheckAt };
-  const decision = assess(await readQuota());
+  if (state.paused || !state.armed) return { eligible: false as const, reason: state.paused ? 'user-paused' : 'not-armed', phase: state.phase, nextCheckAt: null };
+  if (state.phase === 'running') return { eligible: false as const, reason: 'Previous controller stopped without a completed checkpoint; inspect preserved work before recovery.', phase: 'needs-human', nextCheckAt: null };
+  if (state.nextCheckAt && Date.now() / 1000 < state.nextCheckAt) return { eligible: false as const, reason: 'waiting-reset', phase: 'quota-waiting', nextCheckAt: state.nextCheckAt };
+  const decision = await quotaPreflight(snapshot, assess(await readQuota()));
   if (!decision.eligible) return { ...decision, phase: decision.nextCheckAt ? 'quota-waiting' : 'needs-human' };
   if (!state.job) throw new Error('Missing approved job.');
   for (const number of state.job.requiredClosedIssues) {
     const prior = await exec(process.env.AFK_HOST_GH_BIN ?? process.env.STREETFLUX_HOST_GH_BIN ?? 'gh', ['issue', 'view', String(number), '--repo', state.job.repository, '--json', 'state'], { windowsHide: true, timeout: 30000 });
-    if (JSON.parse(prior.stdout).state !== 'CLOSED') return { eligible: false, phase: 'needs-human', nextCheckAt: null, reason: `Existing #${number} delivery awaits human acceptance and tracker reconciliation; it will not be dispatched again.` };
+    if (JSON.parse(prior.stdout).state !== 'CLOSED') return { eligible: false as const, phase: 'needs-human', nextCheckAt: null, reason: `Existing #${number} delivery awaits human acceptance and tracker reconciliation; it will not be dispatched again.` };
   }
   try { await recoveryFor(state, directory); }
-  catch (error) { return { eligible: false, phase: 'needs-human', nextCheckAt: null, reason: (error as Error).message }; }
-  return { eligible: true, reason: 'available', phase: 'configured', nextCheckAt: null };
+  catch (error) { return { eligible: false as const, phase: 'needs-human', nextCheckAt: null, reason: (error as Error).message }; }
+  return { ...decision, phase: 'configured' };
 }
-export async function tick(directory: string, snapshot: ContextSnapshot) {
-  const decision = await dispatchDecision(directory);
+export async function tick(directory: string, snapshot: ReadySnapshot) {
+  const decision = await dispatchDecision(directory, snapshot);
   if (!decision.eligible) {
     if (['user-paused', 'not-armed'].includes(decision.reason)) return { ran: false, reason: decision.reason };
     return updateState(directory, latest => ({ ...latest, phase: decision.phase, armed: latest.armed && decision.phase === 'quota-waiting', nextCheckAt: decision.nextCheckAt, reason: decision.reason }));
@@ -54,12 +67,13 @@ export async function tick(directory: string, snapshot: ContextSnapshot) {
   const state = await readState(directory);
   if (!state.job) throw new Error('Missing approved job.');
   const recovery = await recoveryFor(state, directory);
-  const selected = snapshot.roles.implementer.selected;
+  const selected = (decision.provider === 'codex' ? snapshot.roles : snapshot.roles.claude)?.implementer.selected;
+  if (!selected) throw new Error('Selected provider role is missing.');
   const attempt = randomUUID();
-  const starting = await updateState(directory, latest => latest.paused || !latest.armed ? latest : ({ ...latest, phase: 'running', attempt, model: selected.model, nextCheckAt: null, reason: undefined }));
+  const starting = await updateState(directory, latest => latest.paused || !latest.armed ? latest : ({ ...latest, phase: 'running', attempt, provider: selected.provider, model: selected.model, sessionId: undefined, sessionFilePath: undefined, recoveryAttempt: undefined, nextCheckAt: null, reason: decision.reason }));
   if (starting.paused || !starting.armed) return { ran: false, reason: 'Stopped before dispatch.' };
   const controller = new AbortController();
-  let stop: 'user-paused' | 'disabled' | 'quota-waiting' | 'quota-unavailable' | 'time-limit' | 'unsafe-teardown' | undefined;
+  let stop: 'user-paused' | 'disabled' | 'quota-waiting' | 'codex-five-hour-reserve' | 'quota-unavailable' | 'time-limit' | 'unsafe-teardown' | undefined;
   let nextCheckAt: number | null = null;
   let polling = false;
   const started = performance.now(); let lastQuota = started;
@@ -73,7 +87,16 @@ export async function tick(directory: string, snapshot: ContextSnapshot) {
       else if (performance.now() - started >= 45 * 60000) stop = 'time-limit';
       else if (performance.now() - lastQuota >= 60000) {
         lastQuota = performance.now(); const quota = assess(await readQuota());
-        if (!quota.eligible) { stop = quota.nextCheckAt ? 'quota-waiting' : 'quota-unavailable'; nextCheckAt = quota.nextCheckAt; }
+        const route = quotaDispatch(quota);
+        if (!quota.eligible && !(selected.provider === 'claude' && route === 'claude')) {
+          stop = quota.nextCheckAt ? 'quota-waiting' : 'quota-unavailable';
+          nextCheckAt = quota.nextCheckAt;
+          if (selected.provider === 'codex' && route === 'claude') {
+            const handoff = await quotaPreflight(snapshot, quota);
+            if (handoff.eligible) stop = 'codex-five-hour-reserve';
+            nextCheckAt = handoff.nextCheckAt;
+          }
+        }
       }
     } catch { stop = 'quota-unavailable'; }
     finally { polling = false; if (stop) controller.abort(new Error(stop)); }
@@ -81,7 +104,7 @@ export async function tick(directory: string, snapshot: ContextSnapshot) {
   const interrupt = () => { stop = 'disabled'; controller.abort(); };
   process.once('SIGINT', interrupt); process.once('SIGTERM', interrupt);
   try {
-    const result = await runJob(state.job, directory, controller.signal, snapshot, attempt, recovery);
+    const result = await runJob(state.job, directory, controller.signal, snapshot, attempt, recovery, selected.provider);
     const session = result.iterations.at(-1);
     const delivery = result.deliveryCommit ? { branch: state.job.branch, commit: result.deliveryCommit, logFilePath: result.logFilePath } : undefined;
     return await updateState(directory, latest => {
@@ -100,18 +123,19 @@ export async function tick(directory: string, snapshot: ContextSnapshot) {
     else if (stop && error !== controller.signal.reason) stop = undefined;
     let recoveryAttempt: string | undefined;
     let recoveryFailure = error instanceof RecoveryError ? error.message : undefined;
-    if (stop === 'time-limit' || stop === 'quota-waiting' || stop === 'user-paused' || stop === 'disabled') {
+    const retryStop = stop === 'time-limit' || stop === 'quota-waiting' || stop === 'codex-five-hour-reserve';
+    if (selected.provider === 'codex' && (retryStop || stop === 'user-paused' || stop === 'disabled')) {
       try {
         const saved = await recoveryCheckpoint(state.job, directory, attempt);
         if (stop === 'time-limit' && recovery && isDeepStrictEqual(saved.work, recovery.work)) throw new RecoveryError('Time limit reached again without visible progress in the saved work. Inspect the checkpoint and private logs.');
         recoveryAttempt = attempt;
       } catch (error) { recoveryFailure = (error as Error).message; }
     }
-    const retry = !!recoveryAttempt && (stop === 'quota-waiting' || stop === 'time-limit');
+    const retry = !!recoveryAttempt && retryStop;
     await appendFile(join(directory, 'events.jsonl'), JSON.stringify({ attempt, at: new Date().toISOString(), outcome: stop ?? 'failed', error: (error as Error).message }) + '\n', { mode: 0o600 });
     return await updateState(directory, latest => ({ ...latest,
       armed: retry ? latest.armed : false,
-      phase: retry ? (stop === 'time-limit' ? 'resume-pending' : 'quota-waiting') : stop === 'user-paused' ? 'paused' : stop || recoveryFailure ? 'needs-human' : 'failed',
+      phase: retry ? (stop === 'quota-waiting' ? 'quota-waiting' : 'resume-pending') : stop === 'user-paused' ? 'paused' : stop || recoveryFailure ? 'needs-human' : 'failed',
       recoveryAttempt,
       nextCheckAt: retry ? nextCheckAt : null,
       reason: recoveryFailure ?? stop ?? 'Execution failed; inspect private logs and preserved branch before continuing.',

@@ -7,7 +7,9 @@ export type Snapshot = { accountType?: string; checkedAt?: string; rateLimits?: 
 type Bucket = { limitId?: string; primary?: Window | null; secondary?: Window | null; spendControlReached?: boolean; rateLimitReachedType?: string | null };
 export const fiveHourReservePercent = 15;
 
-export function assess(snapshot: Snapshot, reservePercent = fiveHourReservePercent) {
+type Assessment = { eligible: boolean; reason: string; nextCheckAt: number | null; remainingPercent?: number; fiveHourReserveOnly?: boolean };
+
+export function assess(snapshot: Snapshot, reservePercent = fiveHourReservePercent): Assessment {
   const unavailable = { eligible: false, reason: 'quota-unavailable', nextCheckAt: null };
   if (!snapshot.accountType) return unavailable;
   if (snapshot.accountType !== 'chatgpt') return { ...unavailable, reason: 'subscription-required' };
@@ -21,9 +23,21 @@ export function assess(snapshot: Snapshot, reservePercent = fiveHourReservePerce
   if (bucket.spendControlReached) return { ...unavailable, reason: 'spend-control' };
   const blocked = windows.filter(window => window.usedPercent >= (window.windowDurationMins === 300 ? 100 - reservePercent : 100));
   const remaining = 100 - fiveHour.usedPercent;
-  if (blocked.length) return { eligible: false, reason: 'quota-reserve', remainingPercent: remaining, nextCheckAt: Math.max(...blocked.map(window => window.resetsAt)) + 30 };
+  if (blocked.length) return {
+    eligible: false,
+    reason: 'quota-reserve',
+    remainingPercent: remaining,
+    nextCheckAt: Math.max(...blocked.map(window => window.resetsAt)) + 30,
+    fiveHourReserveOnly: blocked.length === 1 && blocked[0] === fiveHour && bucket.rateLimitReachedType == null,
+  };
   if (bucket.rateLimitReachedType) return { ...unavailable, reason: 'reported-limit' };
   return { eligible: true, reason: 'available', remainingPercent: remaining, nextCheckAt: null };
+}
+
+export function quotaDispatch(assessment: ReturnType<typeof assess>) {
+  if (assessment.eligible) return 'codex';
+  if (assessment.fiveHourReserveOnly) return 'claude';
+  return assessment.nextCheckAt ? 'wait' : 'stop';
 }
 
 export async function readQuota(): Promise<Snapshot> {

@@ -26,7 +26,7 @@ flowchart TD
 | --- | --- | --- |
 | Ticket dependencies, implementation workflow, TDD and separate Standards/Spec reviews | Official Matt Pocock skills plugin | Supply the approved issue, project constraints and task roles; leave upstream skills unchanged. |
 | Git worktrees, sandbox lifecycle and Docker execution | Sandcastle 0.14.1 | Choose named branches, build our image, enforce one worker, and verify the old container actually stopped. |
-| Agent-provider factories and session-transfer utilities | Sandcastle | Use `codex(...)` and `transferCodexSession(...)`; capture checkpoints and choose a fresh handoff when capture is unavailable. |
+| Agent-provider factories and session-transfer utilities | Sandcastle | Use `codex(...)`, `claudeCode(...)` and `transferCodexSession(...)`. Verify a stopped Codex checkpoint before a fresh cross-provider handoff. |
 | Live Codex allowance and reset information | Codex app-server | Read it in `quota.mts` and apply our 15% reserve and reset policy. Sandcastle's token counts are not the subscription allowance. |
 | Timer, pause/arm/stop commands, readiness receipts and approved scope | StreetFlux | Implemented by the files below; not provided by Matt's workflow skills. |
 | Model-routing policy, auth bridge, browser dependencies and compatibility fixes | StreetFlux | Read the project role definitions, prepare the container and retain upstream code unchanged. |
@@ -149,7 +149,7 @@ For direct WSL use, the equivalent environment variables are `AFK_CODEX_BIN`, `A
 | `probe` | Run real authentication, skills, application tests/browser checks, routed fresh reviews and recovery checks on a disposable named branch. Uses subscription quota. Disable and resume first. |
 | `probe --spend-reserve` | Only with explicit owner authorisation: spend the remaining allowance on this setup probe. Does not change normal dispatch's 15% reserve or override exhausted weekly quota. |
 | `check-ready` | Confirm the receipt matches this harness, image, routing and job. |
-| `arm` | Explicitly permit bounded dispatch after matching readiness and live quota. A known quota stop arms a wait until its reset; unknown quota refuses arming. Does not clear a pause. |
+| `arm` | Explicitly permit bounded dispatch after matching readiness and live quota. An eligible five-hour handoff arms for Claude. Other known quota stops arm a reset wait. Unknown quota refuses arming. Does not clear a pause. |
 | `tick` | At most one upstream invocation on the configured integration branch, with a 45-minute limit. |
 | `pause` | Persist a pause; a running job observes it approximately every two seconds. |
 | `resume` | Clear only the user-pause flag. Does not arm, accept work or clear material blockers. |
@@ -197,9 +197,9 @@ node .sandcastle/windows.mjs tick
 
 ## Stop and recovery behaviour
 
-The five-hour reserve is **15%**: 85% used or more blocks dispatch. Weekly exhaustion also blocks. Unknown windows, account type, allowance or errors never authorise inference. Quota waits use the latest blocking reset timestamp plus 30 seconds; a later timer tick rechecks actual quota. No paid fallback or automatic reset redemption exists. During a job, quota is checked roughly every minute; in-flight work and other sessions can overshoot the reserve. This is a checkpoint policy, not a billing ceiling.
+The five-hour reserve is **15%**. At 85% used or more, Codex stops and the runner can consider a Claude handoff if this is the only quota block. Weekly exhaustion also blocks. Unknown windows, account type, allowance or errors never authorise inference. Quota waits use the latest blocking reset timestamp plus 30 seconds; a later timer tick rechecks actual quota. No paid fallback or automatic reset redemption exists. During a job, quota is checked roughly every minute; in-flight work and other sessions can overshoot the reserve. This is a checkpoint policy, not a billing ceiling.
 
-An ordinary 45-minute time limit leaves the job in `resume-pending` when Docker teardown is confirmed and the controller verifies the attempt's recovery checkpoint. The next eligible timer tick restores the captured session and preserved work after checking pause, arm, readiness, scope and subscription quota. A second time limit with unchanged saved work requires inspection. A user pause survives ticks. Missing or changed checkpoints, unresolved decisions and execution failures require inspection.
+An ordinary 45-minute time limit leaves the job in `resume-pending` when Docker teardown is confirmed and the controller verifies the attempt's recovery checkpoint. The next eligible Codex tick restores the captured Codex session and preserved work after checking pause, arm, readiness, scope and subscription quota. A five-hour handoff checks the same saved work and starts a fresh Claude session. A second time limit with unchanged saved work requires inspection. A user pause survives ticks. Missing or changed checkpoints, unresolved decisions and execution failures require inspection.
 
 A returned delivery records its branch commit as `awaiting-acceptance` after controller verification, clean integration worktree closure and confirmed Docker teardown. Temporary worker folders can be removed after integration. Newly registered worktrees outside the job's worker directory require inspection. The delivery keeps its logs and evidence without writing a new recovery checkpoint. A stop during that final handoff retains the verified commit for inspection and leaves the job disarmed in `needs-human`. Review the branch, actual check results and independent review reports before explicitly recording acceptance or merging. `completed` records that human action.
 
@@ -209,24 +209,17 @@ Earlier checkpoints lack the retention evidence needed for automatic recovery. B
 
 The exclusive worker lock lives in the controller's canonical `runtime/`, independent of `--state-dir`. It is deliberately not reclaimed automatically after a crash: a Docker agent might still be alive. Teardown checks Docker after SDK cleanup. An inaccessible engine or surviving AFK container retains the lock and writes `unsafe-sandbox.json`; it cannot trigger a quota retry. Inspect those files and the recorded `active-sandbox.json`, controller PID, container and branch/worktree first. Stop any surviving owned container, verify Docker is reachable and no owned writer remains, then remove only the stale lock and safety marker. A saved `running` phase subsequently stops for human inspection. Never delete worktrees or reset branches to recover. Short metadata-lock leftovers also require inspection.
 
-## Possible future provider switching — not implemented
+## Five-hour handoff to Claude Code
 
-Today, insufficient Codex quota means **wait for Codex's reset**. There is no Codex-to-Claude fallback, Claude login, Claude quota sensor or second-provider review route in this runner. `--spend-reserve` is an explicitly authorised setup-probe exception, not provider switching or permission to spend API credits.
+The runner selects Codex whenever its subscription quota permits dispatch. A five-hour reserve breach by itself selects Claude Code for the next eligible tick. Weekly exhaustion, an unreadable or unknown assessment, spend control and a provider-reported limit preserve the existing conservative stop or reset policy. The explicit setup probe remains a Codex command.
 
-The installed Sandcastle 0.14.1 API exports both `codex(...)` and `claudeCode(...)`. That supplies an execution mechanism; it does not supply our subscription availability, budget, capability or handoff policy. Codex and Claude Code are agent tools/providers; GPT and Claude model names are a separate choice within a provider. Project configurations use `roles.explorer`, `roles.implementer` and `roles.reviewer` for Codex `gpt-` models. An optional `roles.claude` group supplies the same three keys for `claude-` models. Each entry points to a TOML file using `name`, `model` and `model_reasoning_effort`. Role files are relative to `contextRoot`. The runner assigns each role its group's provider.
+Project configurations use `roles.explorer`, `roles.implementer` and `roles.reviewer` for Codex `gpt-` models. An optional `roles.claude` group supplies the same three keys for `claude-` models. Each entry points to a TOML file using `name`, `model` and `model_reasoning_effort` relative to `contextRoot`. The runner stages the selected routing and role files and uses Sandcastle’s `claudeCode(...)` factory for Claude Code.
 
-A future, separately authorised slice could add the following around the existing Sandcastle provider seam, without changing Matt's skills:
+Claude dispatch requires positive `checks.claude` evidence in the readiness receipt for the exact harness, image and job fingerprint. The required fields are `subscription`, `models`, `standardsReview` and `specReview`, each with value `true`. The included image and readiness probe cover Codex. The Claude runtime, permitted subscription sign-in, configured model availability and two fresh independent reviews require separate verification before rollout. The runner rechecks subscription authentication inside the selected sandbox. Codex authentication is mounted only for Codex.
 
-| Extension point | Required behaviour before enabling fallback |
-| --- | --- |
-| Provider-aware routing near `sandbox.mts`'s `provider()` | Choose an explicitly approved provider, model and effort for implementation and each independent review. Distinguish provider unavailability from a failed implementation needing greater capability. |
-| Resource checks alongside `quota.mts` | Keep Codex's reserve; establish a separate, tested Claude authentication/usage signal and its own limits. The Codex sensor cannot measure Claude allowance. If reliable remaining capacity cannot be established, keep waiting. |
-| Dispatch policy in `runner.mts` | Switch only for an authorised availability condition. A pause, source restriction, material decision, failed verification or human gate must not be bypassed by switching providers. |
-| Recovery metadata in `state.mts` and checkpoints | Record provider/model/attempt identities and preserve the same approved job and work. Never pass a Codex conversation ID to Claude Code. Start a fresh conversation with the issue, existing diff, checks and unresolved findings. |
-| Sandbox and readiness probe | Establish Claude Code installation, permitted authentication/billing, skill discovery, actual verification, fresh independent reviewers, interruption recovery and confirmed teardown. Stop the old writer before starting the next one. |
-| Verification and acceptance | Ensure required reviewers are available too; spare implementation capacity alone is insufficient. Preserve the same TDD, two-axis review and human acceptance gates. No paid fallback becomes authorised merely because another subscription runs out. |
+When a running Codex job reaches the reserve, the controller can hand off after confirmed teardown and verification of the stopped attempt’s branch, saved work, evidence and Codex transcript. The Claude invocation receives the approved issue scope and can inspect the saved work. A stopped Claude invocation requires inspection before continuing. Both providers use the same scope, controls, verification and human acceptance gates.
 
-Conceptually, the future decision would be: authorised Codex capacity available → Codex; otherwise, explicitly approved and verified Claude capacity available → fresh Claude Code handoff; otherwise → save the wait and stop. Which provider to prefer after Codex resets, and which provider performs each review, remain policy decisions for that future slice. No such routing or billing change is made by this README.
+The Codex quota reader measures Codex allowance. Claude Code usage controls use the runner’s own observed spend metadata, with the project’s caps. No paid fallback is authorised.
 
 ## Verification
 

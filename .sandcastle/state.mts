@@ -3,12 +3,12 @@ import { join } from 'node:path';
 import { randomUUID } from 'node:crypto';
 import { fileURLToPath } from 'node:url';
 import { setTimeout } from 'node:timers/promises';
-import type { Project } from './project.mts';
+import type { Project, RoleProvider } from './project.mts';
 
 export type Job = Project & { contextRoot: string; configFile: string };
 export type State = {
   armed: boolean; paused: boolean; phase: string; job?: Job; control?: number;
-  attempt?: string; model?: string; sessionId?: string; sessionFilePath?: string;
+  attempt?: string; provider?: RoleProvider; model?: string; sessionId?: string; sessionFilePath?: string;
   recoveryAttempt?: string;
   nextCheckAt?: number | null; reason?: string; lastError?: string;
   delivery?: { branch: string; commit: string; logFilePath?: string };
