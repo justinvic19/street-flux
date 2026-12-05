@@ -1,7 +1,8 @@
+import { validateCatalogue } from '../catalogue';
 import type { CheckedDesignImage } from '../catalogue';
 
 /** Hash the exact bytes Vite packaged inline, without requesting an image. */
-export async function checkPackagedDesignImage(src: string): Promise<CheckedDesignImage | undefined> {
+async function checkPackagedDesignImage(src: string): Promise<CheckedDesignImage | undefined> {
   const encoded = /^data:image\/(?:png|jpeg|webp|avif);base64,([A-Za-z0-9+/]+={0,2})$/.exec(src)?.[1];
   if (!encoded || !globalThis.crypto?.subtle) return undefined;
   try {
@@ -12,4 +13,14 @@ export async function checkPackagedDesignImage(src: string): Promise<CheckedDesi
   } catch {
     return undefined;
   }
+}
+
+/** Validate against explicitly registered, locally packaged images. */
+export async function validatePackagedCatalogue(input: unknown, images: ReadonlyMap<string, string>) {
+  const checkedImages = new Map<string, CheckedDesignImage>();
+  await Promise.all(Array.from(images, async ([path, src]) => {
+    const checked = await checkPackagedDesignImage(src);
+    if (checked) checkedImages.set(path, checked);
+  }));
+  return validateCatalogue(input, checkedImages);
 }

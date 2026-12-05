@@ -34,8 +34,8 @@ const designContext = z.object({
   sourceId: text, sourceLinkLabel: text, locator: text, pdfPage: z.number().int().positive().optional(),
   depiction: text, version: text, caption: text, limits: text, eventDate: date.nullable(),
   evidenceRecorded: day, accessAttempt: accessAttempt.optional(),
-  // A rights note records unresolved embedding permission for this candidate.
-  imageRights: text.optional(),
+  // Malformed rights notes still record unresolved permission without hiding the source.
+  imageRights: text.optional().catch('Embedding permission and image credit are unverified.'),
   supportingEvidence: z.array(claim).min(1).optional(),
   // Invalid image metadata cannot take the underlying source context offline.
   image: designImage.optional().catch(undefined),

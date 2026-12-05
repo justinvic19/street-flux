@@ -3,6 +3,7 @@ import { expect, test } from './browser-test';
 
 const harness = '/tests/browser/fixtures/harness.html?case=design-image';
 const alt = 'A blue synthetic pavilion beside a pale path.';
+const unverifiedRights = 'Embedding permission and image credit are unverified.';
 
 test('synthetic permitted design image and its context are equivalent after list and map selection', async ({ page }) => {
   await page.goto(harness);
@@ -40,7 +41,10 @@ test('synthetic permitted design image and its context are equivalent after list
 
 for (const { reason, query, rights } of [
   { reason: 'unverified reuse', query: 'permission=unverified' },
-  { reason: 'conflicting candidate rights', query: 'permission=conflicting', rights: 'Embedding permission and image credit are unverified.' },
+  { reason: 'conflicting candidate rights', query: 'permission=conflicting', rights: unverifiedRights },
+  { reason: 'a malformed blank rights note', query: 'permission=blank', rights: unverifiedRights },
+  { reason: 'a malformed null rights note', query: 'permission=null', rights: unverifiedRights },
+  { reason: 'a malformed numeric rights note', query: 'permission=number', rights: unverifiedRights },
   { reason: 'a substituted local asset', query: 'asset=substituted' },
   { reason: 'matching attestations for different bytes', query: 'asset=wrong-attestation' },
   { reason: 'changed bytes at the checked path', query: 'asset=changed-bytes' },
