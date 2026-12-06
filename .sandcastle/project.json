@@ -12,10 +12,16 @@
   "roles": {
     "explorer": { "name": "streetflux_explorer", "file": ".codex/agents/streetflux_explorer.toml" },
     "implementer": { "name": "streetflux_implementer", "file": ".codex/agents/streetflux_implementer.toml" },
-    "reviewer": { "name": "streetflux_reviewer", "file": ".codex/agents/streetflux_reviewer.toml" }
+    "reviewer": { "name": "streetflux_reviewer", "file": ".codex/agents/streetflux_reviewer.toml" },
+    "claude": {
+      "explorer": { "name": "streetflux_explorer", "file": ".claude/agents/streetflux_explorer.toml" },
+      "implementer": { "name": "streetflux_implementer", "file": ".claude/agents/streetflux_implementer.toml" },
+      "reviewer": { "name": "streetflux_reviewer", "file": ".claude/agents/streetflux_reviewer.toml" }
+    }
   },
   "routingFile": "docs/agents/model-routing.md",
   "instructionsFile": "project-instructions.md",
+  "claudeBudget": { "fiveHourCapUsd": 5, "weeklyCapUsd": 20 },
   "verification": {
     "install": { "command": "npm ci --ignore-scripts --no-audit --no-fund", "timeoutSeconds": 300 },
     "checks": [
