@@ -11,6 +11,7 @@ const { values, positionals } = parseArgs({ allowPositionals: true, options: {
   input: { type: 'string' },
   note: { type: 'string' },
   'spend-reserve': { type: 'boolean', default: false },
+  'with-claude': { type: 'boolean', default: false },
   project: { type: 'string' },
   'expected-project-id': { type: 'string' }, 'expected-repository': { type: 'string' },
   'expected-task-prefix': { type: 'string' },
@@ -42,6 +43,7 @@ async function main() {
   const command = positionals[0] ?? 'status';
   if (values.project && !['configure', 'project'].includes(command)) throw new Error('--project selects configuration only for configure or project; it cannot override an active job.');
   if (values['spend-reserve'] && command !== 'probe') throw new Error('--spend-reserve is only permitted for an explicitly authorised setup probe.');
+  if (values['with-claude'] && command !== 'probe') throw new Error('--with-claude is only permitted for an explicitly authorised setup probe.');
   if (values.input && command !== 'quota') throw new Error('--input is only permitted for the read-only quota command.');
   const current = await readState(directory);
   assertScheduledIdentity(current, command);
@@ -128,7 +130,7 @@ async function main() {
           } catch (error) { controller.abort(error); }
           finally { polling = false; }
         }, 2000);
-        try { return await probe(locked.job, directory, AbortSignal.any([controller.signal, AbortSignal.timeout(45 * 60000)]), values['spend-reserve'] ? 0 : 15); }
+        try { return await probe(locked.job, directory, AbortSignal.any([controller.signal, AbortSignal.timeout(45 * 60000)]), values['spend-reserve'] ? 0 : 15, values['with-claude']); }
         finally { clearInterval(interval); }
       } finally { await release(); }
     }

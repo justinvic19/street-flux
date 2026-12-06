@@ -12,7 +12,7 @@ import { join, basename, dirname, relative, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { isDeepStrictEqual } from 'node:util';
 import { assess, readQuota } from './quota.mts';
-import { meterClaudeInvocation, type ClaudeBudget, type ClaudeInvocation } from './claude-budget.mts';
+import { meterClaudeInvocation, readClaudeBudget, type ClaudeBudget, type ClaudeInvocation } from './claude-budget.mts';
 import { retainWorkerLock, type Job } from './state.mts';
 import { assertCurrentProject, projectInstructions, readContextFile, roleKinds, type RoleFile, type RoleProvider } from './project.mts';
 
@@ -344,8 +344,44 @@ async function enoughQuota(reservePercent: number) {
   const decision = assess(await readQuota(), reservePercent);
   if (!decision.eligible) throw new Error(`Probe cannot spend subscription quota: ${decision.reason}`);
 }
+async function requireClaudeBudget(directory: string, cap: ClaudeBudget | undefined) {
+  const budget = await readClaudeBudget(directory, cap);
+  if (!budget.eligible) throw new Error(`Claude probe cannot spend Claude budget: ${budget.reason}`);
+}
 
-export async function probe(job: Job, directory: string, signal: AbortSignal, reservePercent = 15): Promise<Receipt> {
+// Bounded compatibility probe for the Claude handoff path: a real subscription-auth check plus one
+// native-subagent exercise through all three configured roles, verified only from evidence the sandbox
+// actually produced (a completion marker and a coordinator-authored report file), never hand-filled.
+async function probeClaude(job: Job, directory: string, signal: AbortSignal, snapshot: ContextSnapshot): Promise<{ subscription: true; models: true; standardsReview: true; specReview: true }> {
+  const roles = snapshot.roles.claude;
+  if (!roles) throw new Error('Claude probe requires roles.claude to be configured.');
+  await requireClaudeBudget(directory, job.claudeBudget);
+  const selected = roles.implementer.selected;
+  const branch = `afk/probe-claude-${Date.now()}`;
+  const evidenceFile = 'afk-claude-review-evidence.json';
+  const sandbox = await open(job, directory, branch, snapshot, roles);
+  try {
+    await requireSubscription(sandbox, selected);
+    signal.throwIfAborted();
+    await requireClaudeBudget(directory, job.claudeBudget);
+    const result = await runWithProvider(sandbox, selected, directory, {
+      maxIterations: 1, signal,
+      logging: { type: 'file', path: join(directory, 'claude-skill-review.log') },
+      prompt: `This is a sandbox compatibility probe, not application implementation. Use the native Claude Code subagent ${roles.explorer.name} to read AGENTS.md and report one real observation, demonstrating the explorer role is usable. Delegate the Standards review to a fresh ${roles.reviewer.name} subagent. Delegate the Spec review to a fresh ${roles.reviewer.name} subagent. Use the configured model and effort for each assignment. The independent specification is: this checkout's current HEAD must remain unchanged; this is a read-only compatibility probe, and the sole permitted file write is the probe report below. Only you, the coordinator, may write the probe report at the relative path ${evidenceFile}. Write JSON {"explorer":{"report":"ACTUAL OBSERVATION"},"standards":{"report":"ACTUAL REPORT"},"spec":{"report":"ACTUAL REPORT"}} populated from the returned reports; report any real findings honestly. Do not otherwise edit files, commit, publish or close issues. Once all three reports return, include AFK_CLAUDE_SKILLS_OK.`,
+    }, undefined, job.claudeBudget, { agents: claudeAgents(roles), onStart: () => {} });
+    if (!result.stdout.includes('AFK_CLAUDE_SKILLS_OK')) throw new Error('The Claude upstream review probe did not finish.');
+    signal.throwIfAborted();
+    const dirty = (await checked(sandbox, directory, 'claude-probe-worktree', 'git status --porcelain')).trim().split('\n').filter(Boolean);
+    if (dirty.some(line => !line.endsWith(evidenceFile))) throw new Error('Claude probe left unexpected changes; inspect the worktree.');
+    const reports = JSON.parse(await checked(sandbox, directory, 'claude-review-reports', `cat ${quote(evidenceFile)}`));
+    for (const axis of ['explorer', 'standards', 'spec']) {
+      if (typeof reports[axis]?.report !== 'string' || reports[axis].report.trim().length < 20) throw new Error(`Claude probe is missing a real ${axis} report.`);
+    }
+    return { subscription: true, models: true, standardsReview: true, specReview: true };
+  } finally { await sandbox.close(); }
+}
+
+export async function probe(job: Job, directory: string, signal: AbortSignal, reservePercent = 15, withClaude = false): Promise<Receipt> {
   await enoughQuota(reservePercent); await mkdir(directory, { recursive: true });
   const snapshot = await contextSnapshot(job); const before = snapshot.fingerprint;
   const branch = `afk/probe-${Date.now()}`;
@@ -433,6 +469,7 @@ export async function probe(job: Job, directory: string, signal: AbortSignal, re
     checks.recovery = recoveredSession === interruptedSession ? 'interrupted-session-plus-preserved-worktree' : 'last-captured-session-plus-preserved-worktree';
     await sandbox.close(); closed = true;
     signal.throwIfAborted();
+    if (withClaude) checks.claude = await probeClaude(job, directory, signal, snapshot);
     const after = await fingerprint(job);
     if (before !== after) throw new Error('Harness configuration changed during the probe.');
     const receipt: Receipt = { ready: true, fingerprint: after, checkedAt: new Date().toISOString(), branch, sessionId: session.sessionId, checks };
