@@ -199,6 +199,8 @@ async function open(job: Job, directory: string, branch: string, snapshot: Conte
     ? join(process.env.AFK_HOST_CODEX_HOME ?? process.env.STREETFLUX_HOST_CODEX_HOME ?? join(homedir(), '.codex'), 'auth.json')
     : null;
   if (auth) await access(auth);
+  const claudeToken = selectedProvider === 'claude' ? process.env.AFK_HOST_CLAUDE_OAUTH_TOKEN : undefined;
+  if (selectedProvider === 'claude' && !claudeToken) throw new Error('Claude subscription token is not configured (set AFK_HOST_CLAUDE_OAUTH_TOKEN on the host).');
   const context = await mkdtemp(join(directory, `context-${job.id}-`));
   const workspace = workspacePath(job, directory);
   await mkdir(join(workspace, 'evidence'), { recursive: true, mode: 0o700 });
@@ -224,7 +226,7 @@ async function open(job: Job, directory: string, branch: string, snapshot: Conte
     sandbox: docker({ imageName: snapshot.imageId, containerUid: 1000, containerGid: 1000,
       mounts: [...(auth ? [{ hostPath: auth, sandboxPath: '/home/agent/host-auth.json', readonly: true }] : []), { hostPath: context, sandboxPath: '/home/agent/afk-context', readonly: true }, { hostPath: workspace, sandboxPath: workspace }],
       env: { GH_TOKEN: token, OPENAI_API_KEY: '', OPENAI_KEY: '', AFK_WORKSPACE: workspace,
-        ...(selectedProvider === 'claude' ? { ANTHROPIC_API_KEY: '', ANTHROPIC_AUTH_TOKEN: '' } : {}) }, cpus: 6, memory: '8g', pidsLimit: 1024 }),
+        ...(selectedProvider === 'claude' ? { ANTHROPIC_API_KEY: '', ANTHROPIC_AUTH_TOKEN: '', CLAUDE_CODE_OAUTH_TOKEN: claudeToken } : {}) }, cpus: 6, memory: '8g', pidsLimit: 1024 }),
     hooks: { sandbox: { onSandboxReady: [
       { command: selectedProvider === 'claude' ? 'test -w "$AFK_WORKSPACE/evidence"' : 'test -w "$AFK_WORKSPACE/evidence" && mkdir -p "$HOME/.codex/agents" && install -m 600 /home/agent/host-auth.json "$HOME/.codex/auth.json" && cp /home/agent/afk-context/*.toml "$HOME/.codex/agents/" && printf "%s\\n" "For authorised task routing, read /home/agent/afk-context/model-routing.md. Read /home/agent/afk-context/project-instructions.md. Follow project AGENTS.md and unchanged upstream skills. Human acceptance before main merge is required. Put subordinate worktrees under $AFK_WORKSPACE and save verification and review evidence in $AFK_WORKSPACE/evidence." > "$HOME/.codex/AGENTS.md"' + (failSetup ? ' && false' : '') },
     ] } },

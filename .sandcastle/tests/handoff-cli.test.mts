@@ -9,7 +9,7 @@ import { test, type TestContext } from 'node:test';
 
 const source = fileURLToPath(new URL('../', import.meta.url));
 
-function setup(t: TestContext, { authMethod = 'claude.ai', configuredBudget = true, activeCodex = false } = {}) {
+function setup(t: TestContext, { authMethod = 'claude.ai', configuredBudget = true, activeCodex = false, claudeToken = 'fixture-claude-oauth-token' as string | null } = {}) {
   const root = mkdtempSync(join(tmpdir(), 'afk-handoff-'));
   t.after(() => rmSync(root, { recursive: true, force: true }));
   const repo = join(root, 'repo');
@@ -89,6 +89,7 @@ registerHooks({ resolve(specifier, context, next) {
     FIXTURE_CODEX_RESERVE: codexReachedReserve, FIXTURE_CODEX_CONTAINER: codexContainer,
     FIXTURE_INITIAL_USAGE: activeCodex ? '12' : '85',
     FIXTURE_EVENTS: eventsFile, FIXTURE_AUTH_METHOD: authMethod, FIXTURE_WEEKLY: '10', FIXTURE_FIVE_HOUR_RESET: '2000000000',
+    ...(claudeToken === null ? {} : { AFK_HOST_CLAUDE_OAUTH_TOKEN: claudeToken }),
   };
   function run(args: string[]) {
     const result = spawnSync(process.execPath, ['--import', preload, ...args], { cwd: repo, env, encoding: 'utf8', timeout: 10000 });
@@ -149,6 +150,9 @@ test('tick crosses the five-hour reserve by starting the Claude factory fresh fr
   assert.equal(result.phase, 'needs-human');
   const recorded = events();
   assert.equal(recorded[0].mountedPaths.includes('/home/agent/host-auth.json'), false);
+  assert.equal(recorded[0].env.CLAUDE_CODE_OAUTH_TOKEN, 'fixture-claude-oauth-token');
+  assert.equal(recorded[0].env.ANTHROPIC_API_KEY, '');
+  assert.equal(recorded[0].env.ANTHROPIC_AUTH_TOKEN, '');
   const install = recorded.findIndex(event => event.exec?.includes('npm ci'));
   const auth = recorded.findIndex(event => event.exec === 'claude auth status');
   assert.ok(install >= 0 && auth > install);
@@ -206,6 +210,22 @@ test('a changed recovery checkpoint blocks the fresh Claude session', t => {
   assert.equal(stopped.phase, 'needs-human');
   assert.match(stopped.reason, /Saved branch, worktree or evidence changed/);
   assert.deepEqual(events(), []);
+});
+
+test('a Claude handoff is refused before the sandbox opens when no host token is configured', t => {
+  const { cli, readiness, checkpoint, events, directory } = setup(t, { claudeToken: null });
+  readiness(claudeChecks);
+  cli('arm');
+  checkpoint();
+  const path = join(directory, 'checkpoint.json');
+  const saved = readFileSync(path, 'utf8');
+
+  assert.equal(cli('tick').phase, 'failed');
+  assert.deepEqual(events(), []);
+  assert.equal(readFileSync(path, 'utf8'), saved);
+  const status = cli('status');
+  assert.equal(status.attempt, 'stopped-attempt');
+  assert.equal(status.recoveryAttempt, 'stopped-attempt');
 });
 
 test('a refused Claude launch closes its sandbox and preserves the verified Codex recovery', t => {

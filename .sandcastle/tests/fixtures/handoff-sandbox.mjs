@@ -21,7 +21,7 @@ export async function createWorktree({ cwd, branchStrategy }) {
       const codexSession = 'interrupted-codex-session';
       const codexCwd = '/home/agent/workspace';
       const transcript = `/home/agent/.codex/sessions/2026/12/05/rollout-fixture-${codexSession}.jsonl`;
-      record({ mountedPaths });
+      record({ mountedPaths, env: options.env });
       return {
         worktreePath,
         sandboxId: 'fixture',
