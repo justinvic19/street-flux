@@ -6,10 +6,11 @@ export type Window = { usedPercent: number; windowDurationMins: number; resetsAt
 export type Snapshot = { accountType?: string; checkedAt?: string; rateLimits?: Bucket; rateLimitsByLimitId?: Record<string, Bucket> };
 type Bucket = { limitId?: string; primary?: Window | null; secondary?: Window | null; spendControlReached?: boolean; rateLimitReachedType?: string | null };
 export const fiveHourReservePercent = 15;
+export const weeklyReservePercent = 10;
 
-type Assessment = { eligible: boolean; reason: string; nextCheckAt: number | null; remainingPercent?: number; fiveHourReserveOnly?: boolean };
+type Assessment = { eligible: boolean; reason: string; nextCheckAt: number | null; remainingPercent?: number; reserveOnly?: boolean; weeklyBlocked?: boolean };
 
-export function assess(snapshot: Snapshot, reservePercent = fiveHourReservePercent): Assessment {
+export function assess(snapshot: Snapshot, reservePercent = fiveHourReservePercent, weeklyReserve = weeklyReservePercent): Assessment {
   const unavailable = { eligible: false, reason: 'quota-unavailable', nextCheckAt: null };
   if (!snapshot.accountType) return unavailable;
   if (snapshot.accountType !== 'chatgpt') return { ...unavailable, reason: 'subscription-required' };
@@ -21,14 +22,17 @@ export function assess(snapshot: Snapshot, reservePercent = fiveHourReservePerce
   const weekly = windows.find(window => window.windowDurationMins === 10080);
   if (!fiveHour || !weekly) return unavailable;
   if (bucket.spendControlReached) return { ...unavailable, reason: 'spend-control' };
-  const blocked = windows.filter(window => window.usedPercent >= (window.windowDurationMins === 300 ? 100 - reservePercent : 100));
+  const blocked = windows.filter(window => window.usedPercent >= (window.windowDurationMins === 300 ? 100 - reservePercent : 100 - weeklyReserve));
   const remaining = 100 - fiveHour.usedPercent;
   if (blocked.length) return {
     eligible: false,
     reason: 'quota-reserve',
     remainingPercent: remaining,
     nextCheckAt: Math.max(...blocked.map(window => window.resetsAt)) + 30,
-    fiveHourReserveOnly: blocked.length === 1 && blocked[0] === fiveHour && bucket.rateLimitReachedType == null,
+    // Either an isolated five-hour reserve breach or weekly exhaustion permits the Claude
+    // handoff on its own; only a provider-reported hard limit alongside it does not.
+    reserveOnly: bucket.rateLimitReachedType == null,
+    weeklyBlocked: blocked.includes(weekly),
   };
   if (bucket.rateLimitReachedType) return { ...unavailable, reason: 'reported-limit' };
   return { eligible: true, reason: 'available', remainingPercent: remaining, nextCheckAt: null };
@@ -36,7 +40,7 @@ export function assess(snapshot: Snapshot, reservePercent = fiveHourReservePerce
 
 export function quotaDispatch(assessment: ReturnType<typeof assess>) {
   if (assessment.eligible) return 'codex';
-  if (assessment.fiveHourReserveOnly) return 'claude';
+  if (assessment.reserveOnly) return 'claude';
   return assessment.nextCheckAt ? 'wait' : 'stop';
 }
 

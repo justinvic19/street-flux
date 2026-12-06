@@ -13,11 +13,13 @@ function snapshot(fiveHour: number, weekly = 10) {
   } satisfies Snapshot;
 }
 
-test('only the five-hour reserve on its own selects Claude', () => {
+test('either the five-hour or weekly reserve alone selects Claude', () => {
   assert.equal(quotaDispatch(assess(snapshot(84))), 'codex');
   assert.equal(quotaDispatch(assess(snapshot(85))), 'claude');
-  assert.equal(quotaDispatch(assess(snapshot(5, 100))), 'wait');
-  assert.equal(quotaDispatch(assess(snapshot(85, 100))), 'wait');
+  assert.equal(quotaDispatch(assess(snapshot(5, 89))), 'codex');
+  assert.equal(quotaDispatch(assess(snapshot(5, 90))), 'claude');
+  assert.equal(quotaDispatch(assess(snapshot(5, 100))), 'claude');
+  assert.equal(quotaDispatch(assess(snapshot(85, 100))), 'claude');
   assert.equal(quotaDispatch(assess({ accountType: 'chatgpt' })), 'stop');
   assert.equal(quotaDispatch(assess(snapshot(NaN))), 'stop');
 

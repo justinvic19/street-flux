@@ -190,14 +190,29 @@ test('a Codex-only readiness receipt at the five-hour reserve retains the reset 
   assert.deepEqual(events(), []);
 });
 
-test('weekly exhaustion takes precedence even with Claude readiness', t => {
+test('weekly exhaustion alone also selects Claude when ready', t => {
+  const { cli, env, readiness, checkpoint, events, directory } = setup(t);
+  readiness(claudeChecks);
+  env.FIXTURE_INITIAL_USAGE = '10';
+  env.FIXTURE_WEEKLY = '95';
+  assert.equal(cli('arm').phase, 'configured');
+  checkpoint();
+  assert.equal(cli('plan').provider, 'claude');
+  const result = cli('tick');
+  assert.equal(result.provider, 'claude');
+  assert.equal(result.phase, 'needs-human');
+  const ledger = JSON.parse(readFileSync(join(directory, 'claude-spend.json'), 'utf8'));
+  assert.equal(ledger.invocations.length, 1);
+  assert.equal(events().filter(event => event.command).length, 1);
+});
+
+test('weekly usage below its own reserve threshold keeps Codex eligible', t => {
   const { cli, env, readiness, events } = setup(t);
   readiness(claudeChecks);
-  env.FIXTURE_WEEKLY = '100';
-  const armed = cli('arm');
-  assert.equal(armed.phase, 'quota-waiting');
-  assert.equal(armed.reason, 'quota-reserve');
-  assert.equal(armed.nextCheckAt, 2100000030);
+  env.FIXTURE_INITIAL_USAGE = '10';
+  env.FIXTURE_WEEKLY = '89';
+  assert.equal(cli('arm').phase, 'configured');
+  assert.equal(cli('plan').provider, 'codex');
   assert.deepEqual(events(), []);
 });
 

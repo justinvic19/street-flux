@@ -44,7 +44,7 @@ export async function quotaPreflight(directory: string, job: Job, snapshot: Read
       : quota.nextCheckAt ?? budget.nextCheckAt;
     return { eligible: false, reason: budget.reason, nextCheckAt } as const;
   }
-  return { eligible: true, provider, reason: 'codex-five-hour-reserve', nextCheckAt: null } as const;
+  return { eligible: true, provider, reason: quota.weeklyBlocked ? 'codex-weekly-reserve' : 'codex-five-hour-reserve', nextCheckAt: null } as const;
 }
 
 export async function dispatchDecision(directory: string, snapshot: ReadySnapshot) {

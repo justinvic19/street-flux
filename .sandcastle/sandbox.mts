@@ -341,7 +341,9 @@ async function captureInterrupted(sandbox: Sandbox, directory: string, id: strin
   return target;
 }
 async function enoughQuota(reservePercent: number) {
-  const decision = assess(await readQuota(), reservePercent);
+  // --spend-reserve passes reservePercent=0 to explicitly authorise spending the five-hour
+  // reserve too; mirror that same override onto the weekly reserve rather than leaving it fixed.
+  const decision = assess(await readQuota(), reservePercent, reservePercent === 0 ? 0 : undefined);
   if (!decision.eligible) throw new Error(`Probe cannot spend subscription quota: ${decision.reason}`);
 }
 async function requireClaudeBudget(directory: string, cap: ClaudeBudget | undefined) {
