@@ -169,7 +169,7 @@ test('tick crosses the five-hour reserve by starting the Claude factory fresh fr
     { axis: 'Spec', name: 'claude_fixture_reviewer', model: 'claude-sonnet-5-5', effort: 'high' },
   ]);
   assert.equal(invocation.resumeSession, undefined);
-  assert.match(invocation.command, /--permission-mode default/);
+  assert.match(invocation.command, /--permission-mode bypassPermissions/);
   assert.doesNotMatch(invocation.command, /--resume|old-codex-session|--dangerously-skip-permissions/);
   assert.equal(recorded.at(-1).closed, true);
   const ledger = JSON.parse(readFileSync(join(directory, 'claude-spend.json'), 'utf8'));

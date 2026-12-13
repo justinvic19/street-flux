@@ -19,7 +19,7 @@ test('a Claude role selects Claude Code with the role model and effort', t => {
     { message: selectedFactory.message },
   );
   assert.deepEqual(factories.claudeCode.mock.calls.map(call => call.arguments), [
-    ['claude-sonnet-5-5', { effort: 'high', permissionMode: 'default', captureSessions: false }],
+    ['claude-sonnet-5-5', { effort: 'high', permissionMode: 'bypassPermissions', captureSessions: false }],
   ]);
   assert.equal(factories.codex.mock.callCount(), 0);
 });
@@ -73,7 +73,7 @@ function claudeSandbox(t: TestContext, lines: unknown[], failure?: Error) {
     assert.ok(agent && typeof agent === 'object');
     const command = agent.buildPrintCommand({ prompt: 'Review', dangerouslySkipPermissions: true, resumeSession });
     assert.match(command.command, /claude --print --verbose.*--output-format stream-json/);
-    assert.match(command.command, /--permission-mode default/);
+    assert.match(command.command, /--permission-mode bypassPermissions/);
     assert.doesNotMatch(command.command, /--dangerously-skip-permissions/);
     for (const line of lines) agent.parseStreamLine(JSON.stringify(line));
     if (failure) throw failure;

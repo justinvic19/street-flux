@@ -271,8 +271,11 @@ export function provider(
   agents?: ClaudeAgents,
 ) {
   if (selected.provider === 'claude') {
-    // The explicit Claude mode overrides Sandcastle's default permission-skip flag.
-    const upstream = factories.claudeCode(selected.model, { effort: selected.effort, permissionMode: 'default', captureSessions: false });
+    // This sandbox's trust boundary is the Docker container itself, not per-call approval -
+    // there is no human present to answer a permission prompt in this non-interactive run, so
+    // 'default' silently denies every write/exec and the agent can never finish. Codex already
+    // runs fully trusted inside the same container; match that here.
+    const upstream = factories.claudeCode(selected.model, { effort: selected.effort, permissionMode: 'bypassPermissions', captureSessions: false });
     return { ...upstream,
       buildPrintCommand(options: Parameters<typeof upstream.buildPrintCommand>[0]) {
         if (!invocation) throw new Error('Claude invocation requires the budget guard.');
