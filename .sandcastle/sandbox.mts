@@ -486,7 +486,10 @@ async function requireSubscription(sandbox: Sandbox, selected: Role) {
     const auth = await sandbox.exec('claude auth status');
     let status;
     try { status = JSON.parse(auth.stdout); } catch { /* Unreadable status cannot authorise dispatch. */ }
-    if (auth.exitCode === 0 && status?.loggedIn === true && status.authMethod === 'claude.ai') return;
+    // The sandbox authenticates non-interactively via CLAUDE_CODE_OAUTH_TOKEN, which
+    // 'claude auth status' reports as authMethod 'oauth_token', not the browser-login
+    // 'claude.ai'; both are subscription logins, never an API key (cleared above).
+    if (auth.exitCode === 0 && status?.loggedIn === true && (status.authMethod === 'claude.ai' || status.authMethod === 'oauth_token')) return;
     throw new Error('Claude subscription authentication is not available in the sandbox.');
   }
   const auth = await sandbox.exec('codex login status');
